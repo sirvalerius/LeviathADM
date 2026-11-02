@@ -115,7 +115,7 @@ def _collect(prepara: bool = True) -> tuple[list[dict], list[dict]]:
             effettiva = _parse_date(fm.get("data_collaudo_effettiva", ""))
             if effettiva is None or effettiva > date.today():
                 continue  # collaudo non ancora davvero svolto — vedi Da collaudare.md
-            item = {"codice": codice, "label": label}
+            item = {"codice": codice, "label": label, "docx": docx.name}
             if fm.get(f"{field_base}_in_firma", "").lower() == "true":
                 in_firma.append(item)
             else:
@@ -126,9 +126,55 @@ def _collect(prepara: bool = True) -> tuple[list[dict], list[dict]]:
     return da_mandare, in_firma
 
 
+def pdf_txt_lettera(codice: str, label: str, docx_name: str) -> Path:
+    """Il .pdf.txt con i dati di protocollazione, accanto al PDF della lettera in da mandare in firma/<Lettera>/."""
+    return LAVORI / codice / "da mandare in firma" / label / (Path(docx_name).stem + ".pdf.txt")
+
+
+def importa_da_txt() -> list[tuple[str, str]]:
+    """Master: per ogni lettera di fine collaudo il cui campo frontmatter (protocollo_collaudo /
+    protocollo_estensione_esercizio) è vuoto o DA COMPLETARE, se accanto al PDF c'è un .pdf.txt valido (scritto a
+    mano, come per ogni documento protocollato) porta numero/data/registro nella scheda (protocolli.protocolla_testo)
+    e segna la lettera protocollata; poi avanzamento di stato. Vale anche per lettere già flaggate protocollate senza
+    numero (recupero delle schede precedenti al 2.2.0). Ritorna [(codice, label)] importati."""
+    import avanza_stato
+    import protocolli
+    fatti: list[tuple[str, str]] = []
+    for label, field_base, protocollo_field in LETTERE:
+        for docx in sorted(LAVORI.glob(f"ADM*/*{label}.docx")):
+            if "inviati" in docx.parts:
+                continue
+            codice = docx.parent.name
+            scheda = LAVORI / codice / f"{codice}.md"
+            if not scheda.exists():
+                continue
+            fm = parse_frontmatter(scheda)
+            attuale = fm.get(protocollo_field, "").strip()
+            if attuale and "DA COMPLETARE" not in attuale.upper():
+                continue
+            txt = pdf_txt_lettera(codice, label, docx.name)
+            if not txt.is_file():
+                continue
+            dati = protocolli.parse_pdf_txt(txt.read_text(encoding="utf-8", errors="replace"))
+            if not dati:
+                continue
+            try:
+                nuovo = protocolli.protocolla_testo(scheda.read_text(encoding="utf-8"), field_base, dati["numero"],
+                                                    dati["data"], dati["registro"], dati["direzione"], docx.stem + ".pdf")
+            except ValueError as e:
+                print(f"  {codice} · {label}: .pdf.txt non importato ({e})")
+                continue
+            scheda.write_text(nuovo, encoding="utf-8")
+            avanza_stato.avanza_scheda(scheda)
+            print(f"  {codice} · {label}: protocollo {dati['numero']} del {dati['data']} importato da {txt.name}")
+            fatti.append((codice, label))
+    return fatti
+
+
 def build() -> None:
     print("Da firmare: consumo checkbox precedenti...")
     _consume_checkbox_state()
+    importa_da_txt()
 
     da_mandare, in_firma = _collect()
 

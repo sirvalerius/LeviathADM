@@ -33,7 +33,7 @@ DIR_BOZZE = DEST / "Bozze iniziali"
 DIR_DEFINITIVI = DEST / "Definitivi"
 
 sys.path.insert(0, str(Path(__file__).parent))
-from mail_utils import collaudo_resoconto_pronto, parse_frontmatter  # noqa: E402
+from mail_utils import collaudo_resoconto_pronto, parse_frontmatter, salta_definitivo  # noqa: E402
 
 
 def collect_bozze_files() -> list[Path]:
@@ -77,7 +77,7 @@ def collect_definitivi_files() -> list[Path]:
         fm = parse_frontmatter(md)
         if not fm.get("data_approvazione", "").strip():
             continue
-        if fm.get("definitivo_inviato", "").lower() == "true":
+        if fm.get("definitivo_inviato", "").lower() == "true" or salta_definitivo(fm):  # stessa regola di build_bozze
             continue
         msg = md.with_name(md.stem + " - definitivo.msg")
         pdf = md.with_suffix(".pdf")

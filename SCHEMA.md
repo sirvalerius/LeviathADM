@@ -28,7 +28,27 @@ Il vault markdown **è** il database. Due consumatori: **LeviathADM** (lato uman
 | `codice_rilascio_successivo` | `ADMxxx-xx-xX` | sulla scheda **vecchia** (stato `Rinominato`, anche nel senso di "confluenza"): punta al nuovo codice |
 | `nota_variazione_date` | testo libero, es. `30/11 → 31/08 (collaudo)` | opzionale: nota manuale sulle date; `build_rilasci.py` la riporta verbatim in colonna "Var. date"; se vuota, dal 2026-10-29 la colonna mostra l'ultima riga `Date` di `## Variazioni` come `GG/MM → GG/MM (fase)` |
 | `variazione_date`, `variazione_effort` | `Sì`/assente | riepilogo: almeno una variazione di quel tipo registrata in `## Variazioni` (scritti da `registra_variazione`, dal 2026-10-29; prima a mano in alcune schede) |
-| `trasmissione_verbale_in_firma`, `trasmissione_verbale_protocollata`, `estensione_esercizio_in_firma`, `estensione_esercizio_protocollata` | `true`/assente | `build_da_firmare` (checkbox in `Da firmare.md`) — **mai a mano**. Tracciano il workflow Arcipelago a due step (vedi `Manuale protocollo/`) per le lettere di fine collaudo; indipendenti da `protocollo_collaudo`/`protocollo_estensione_esercizio`, che restano il numero di protocollo reale da popolare a parte quando arriva |
+| `trasmissione_verbale_in_firma`, `trasmissione_verbale_protocollata`, `estensione_esercizio_in_firma`, `estensione_esercizio_protocollata` | `true`/assente | `build_da_firmare` (checkbox in `Da firmare.md`), pulsanti di Da firmare nelle app (dal 2.2.0 "Protocollata" scrive anche numero/data/registro: `writers.protocolla_lettera` → `protocollo_collaudo`/`protocollo_estensione_esercizio` nel formato standard, riga di `## Allegati protocolli`, `.pdf.txt` accanto al PDF della lettera — v. "File `.pdf.txt`" sotto) — **mai a mano**. Tracciano il workflow Arcipelago a due step (vedi `Manuale protocollo/`) per le lettere di fine collaudo; indipendenti da `protocollo_collaudo`/`protocollo_estensione_esercizio`, che restano il numero di protocollo reale da popolare a parte quando arriva |
+
+### File `.pdf.txt` dei documenti protocollati
+
+Accanto a ogni PDF protocollato (lettere di fine collaudo in `da mandare in firma/<Lettera>/`, `SOGEI_PROT_*`,
+`ADMUC_*`) sta `<nome del PDF>.pdf.txt`, tre righe, CRLF, tab dopo il numero:
+
+```
+1154<TAB>
+15/10/2026
+(U) REGISTRO CONTRATTO SOGEI
+```
+
+La lettera tra parentesi è la direzione (`U` uscita, `E` entrata/ingresso, `I` interno). È la fonte a mano dei dati di
+protocollazione. Dal 2026-11-02 (LeviathADM 2.2.0): `scripts/protocolli.py` (`parse_pdf_txt`, `formatta_pdf_txt`,
+`valore_frontmatter`, `protocolla_testo`; replica JS `LV.protocolli`, golden `protocolli_*`) li legge e li scrive; la
+finestra "Protocollata" di Da firmare li scrive insieme a frontmatter e tabella; `build_da_firmare.importa_da_txt()`
+(sync del master) porta nella scheda i `.pdf.txt` delle lettere ancora in attesa e le segna protocollate. Valore
+frontmatter risultante: `1154 del 15/10/2026 (Registro Contratto Sogei — Protocollo in Uscita; trasmissione copia
+verbale di collaudo)`; riga di `## Allegati protocolli`: Documento = PDF della lettera, Registro = `Registro
+Contratto Sogei (uscita)`.
 
 ### Avanzamento automatico dello stato (dal 2026-10-27)
 

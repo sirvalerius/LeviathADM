@@ -1,10 +1,10 @@
 ---
-aggiornato: 2026-10-29
+aggiornato: 2026-11-02
 ---
 
 # Da firmare
 
-> Aggiornato: 29/10/2026 · 1 da mandare in firma · 0 in attesa di firma/protocollazione
+> Aggiornato: 02/11/2026 · 1 da mandare in firma · 0 in attesa di firma/protocollazione
 
 ---
 

@@ -110,6 +110,8 @@ def da_firmare() -> tuple[list[dict], list[dict]]:
         x["field_base"] = campi[x["label"]]
         cartella = _lavori() / x["codice"] / "da mandare in firma" / x["label"]
         x["cartella_pronta"] = cartella.is_dir() and any(cartella.iterdir())
+        x["pdf_txt"] = build_da_firmare.pdf_txt_lettera(x["codice"], x["label"], x["docx"])   # dati di protocollazione a mano
+        x["documento"] = Path(x["docx"]).stem + ".pdf"
     return da_mandare, in_firma
 
 

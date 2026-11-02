@@ -361,6 +361,20 @@ def segna_lettera(scheda: Path, field_base: str, stato: str, expected_mtime_ns: 
     return scheda.stat().st_mtime_ns
 
 
+def protocolla_lettera(scheda: Path, field_base: str, numero: str, data_iso: str, registro: str, direzione: str,
+                       documento: str, expected_mtime_ns: int) -> int:
+    """Lettera protocollata con i dati: protocollo nel frontmatter, flag <field_base>_protocollata e riga di
+    ## Allegati protocolli (protocolli.protocolla_testo), poi avanzamento di stato. Il .pdf.txt accanto al PDF lo
+    scrive chi chiama (scrivi_testo con protocolli.formatta_pdf_txt)."""
+    import protocolli
+    _guardia(scheda, expected_mtime_ns)
+    nuovo = protocolli.protocolla_testo(scheda.read_text(encoding="utf-8"), field_base, numero, data_iso, registro,
+                                        direzione, documento)
+    scheda.write_text(nuovo, encoding="utf-8")
+    avanza_stato_dopo(scheda)
+    return scheda.stat().st_mtime_ns
+
+
 def chiudi_approvazione_tacita(md_path: Path, expected_mtime_ns: int, *, oggi: date | None = None) -> int:
     """Solo frontmatter: data_approvazione = data_scadenza_approvazione (regola di chiudi_approvazione).
     PDF e .msg definitivo li completa il sync del master (chiudi_approvazione.find_approvati_incompleti)."""

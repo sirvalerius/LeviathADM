@@ -82,7 +82,7 @@ def shell(titolo: str, *, anno: int | None = None):
         ui.button(icon='menu', on_click=lambda: drawer.toggle()).props('flat round color=white')
         from leviathadm import __version__
         ui.label('LeviathADM').classes('text-lg font-bold')
-        ui.label(f'v{__version__}').classes('text-xs text-slate-400').tooltip('versione Python (ferma salvo richiesta: le novità sono nella versione web)')
+        ui.label(f'v{__version__}').classes('text-xs text-slate-400').tooltip('versione Python (allineata alla versione web)')
         ui.select(idx.anni() or [anno], value=anno, label='Piano',
                   on_change=lambda e: vai(f'/?anno={e.value}')).props('dense dark').classes('w-28')
         ui.label(titolo).classes('text-sm text-slate-200 truncate')
@@ -112,6 +112,12 @@ def shell(titolo: str, *, anno: int | None = None):
         ui.label('Il vault è cambiato sul disco (sync o Obsidian).')
         ui.button('Ricarica', on_click=ui.navigate.reload).props('dense flat')
 
+    agg = ui.row().classes('w-full bg-green-100 text-green-900 px-4 py-2 items-center gap-3 hidden')
+    with agg:
+        ui.icon('system_update_alt')
+        agg_testo = ui.label()
+        ui.link('Aggiornamenti', '/aggiornamenti').classes('text-green-900 font-medium')
+
     blocco = ui.row().classes('w-full bg-blue-100 text-blue-900 px-4 py-2 items-center gap-3 hidden')
     with blocco:
         ui.icon('hourglass_top')
@@ -120,6 +126,9 @@ def shell(titolo: str, *, anno: int | None = None):
     def controlla():
         if idx.versione != versione_vista:
             banner.classes(remove='hidden')
+        if state.AGGIORNAMENTO and titolo != 'Aggiornamenti':   # 2.4.0: controllo automatico all'avvio (thread in app.py)
+            agg_testo.set_text(f"È disponibile LeviathADM {state.AGGIORNAMENTO['versione']} (installata {__version__}).")
+            agg.classes(remove='hidden')
         azione = esecutore.in_corso()
         if azione:
             blocco_testo.set_text(f'Azione in corso: {azione}. Le modifiche sono sospese finché non termina.')

@@ -38,7 +38,8 @@ Le date sono relative al giorno in cui il pack è stato generato. La cartella è
 
 ## Aggiornamenti
 
-Voce **Aggiornamenti** del menu (dalla 2.3.0): controlla l'ultima release pubblica e, nella versione Python,
+Voce **Aggiornamenti** del menu (dalla 2.3.0; dalla 2.4.0 all'avvio l'app controlla da sola se c'è una release più
+recente e lo segnala con un badge/banner): controlla l'ultima release pubblica e, nella versione Python,
 scarica il pack e sostituisce solo i file dell'app (il tuo vault e `python/` restano com'erano; la versione precedente
 in `.aggiornamenti/backup-<versione>/`); nella Web sostituisce `leviathadm.html`. Da riga di comando:
 `python\python.exe -s scripts\aggiornamenti.py --installa`.

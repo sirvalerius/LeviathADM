@@ -7,6 +7,7 @@ indipendenti dal meccanismo di routing.
 from __future__ import annotations
 import asyncio
 import logging
+import threading
 
 from nicegui import app, background_tasks, ui
 
@@ -117,12 +118,22 @@ def main() -> None:
     @app.on_startup
     async def _avvia_watcher():
         background_tasks.create(avvia_watcher(state.INDEX, _stop), name='vault-watcher')
+        threading.Thread(target=_controlla_aggiornamenti, name='controllo-aggiornamenti', daemon=True).start()
 
     @app.on_shutdown
     async def _ferma_watcher():
         _stop.set()
 
     ui.run(**RUN_KWARGS)
+
+
+def _controlla_aggiornamenti() -> None:
+    """2.4.0: una volta per avvio, in un thread (la rete non deve rallentare la prima pagina); la shell mostra il banner."""
+    import aggiornamenti
+    from leviathadm import __version__
+    state.AGGIORNAMENTO = aggiornamenti.disponibile(__version__)
+    if state.AGGIORNAMENTO:
+        logging.getLogger('leviathadm').info('aggiornamento disponibile: %s', state.AGGIORNAMENTO['versione'])
 
 
 if __name__ in {'__main__', '__mp_main__'}:

@@ -87,6 +87,16 @@ def ultima_release(timeout: int = 20) -> dict:
         return info_release(json.loads(r.read().decode("utf-8")))
 
 
+def disponibile(corrente: str, *, leggi=ultima_release) -> dict | None:
+    """Controllo automatico all'avvio (2.4.0): info della release "latest" se più recente di `corrente`, altrimenti None.
+    Mai eccezioni: senza rete/proxy l'app parte come sempre."""
+    try:
+        r = leggi()
+    except Exception:  # noqa: BLE001 — rete, proxy, API GitHub, JSON
+        return None
+    return r if piu_recente(r["versione"], corrente) else None
+
+
 def scarica(url: str, dest: Path, stampa=print, timeout: int = 60) -> Path:
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)

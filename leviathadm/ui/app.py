@@ -95,6 +95,11 @@ def _registra_rotte() -> None:
     def _manuale():
         manuale.render_manuale()
 
+    @ui.page('/aggiornamenti')
+    def _aggiornamenti():
+        from leviathadm.ui.pages import aggiornamenti
+        aggiornamenti.render_aggiornamenti()
+
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(name)s %(message)s')

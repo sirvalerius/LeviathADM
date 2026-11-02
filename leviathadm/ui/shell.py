@@ -31,7 +31,7 @@ def voci_drawer(idx, anno: int) -> list[tuple[str, str]]:
     for nome in PAGINE_NOTA:
         if idx.nota(_id_pagina(anno, nome)) is not None:
             voci.append((nome, f'/nota/{_id_pagina(anno, nome)}'))
-    voci += [('Azioni', '/azioni'), ('Log azioni', '/log'), ('Manuale', '/manuale')]
+    voci += [('Azioni', '/azioni'), ('Log azioni', '/log'), ('Aggiornamenti', '/aggiornamenti'), ('Manuale', '/manuale')]
     return voci
 
 

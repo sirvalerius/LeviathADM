@@ -53,6 +53,10 @@ _BUILD = ("bozze", "scadenze", "stato_invii", "rilasci", "riunioni", "da_collaud
 CATALOGO: dict[str, Azione] = {a.id: a for a in [
     _az(id="sync", titolo="Sync", descrizione="pull/push, archiviazione, pagine, Bozze da inviare/", ambito="globale",
         argomenti=(str(S / "sync.py"),)),
+    _az(id="aggiorna_app", titolo="Scarica e installa", descrizione="ultima release del repo pubblico: sostituisce solo i file dell'app, backup della versione precedente",
+        ambito="globale", argomenti=(str(S / "aggiornamenti.py"), "--installa"),
+        conferma="Scarica il pack dell'ultima release da GitHub e sostituisce codice, script, leviathadm.html, launcher, manuale e Template. "
+                 "Il vault e il Python embedded non vengono toccati; la versione attuale resta in .aggiornamenti/. Dopo serve riavviare il backend. Procedere?"),
     _az(id="daily_check", titolo="Daily check", descrizione="master: archivia, rigenera, chiude le approvazioni tacite (Word+Outlook); slave: solo sync",
         ambito="globale", argomenti=(str(S / "daily_check.py"),), richiede_sul_master=frozenset({"outlook", "word"}),
         conferma="Esegue il check giornaliero: sul master archiviazione, rigenerazione pagine, chiusura approvazioni (PDF e .msg); sullo slave il solo sync. Procedere?"),

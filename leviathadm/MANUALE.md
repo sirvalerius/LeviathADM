@@ -167,6 +167,13 @@ Il pulsante **Sync** esegue `scripts/sync.py`: allinea il vault con git, genera 
 
 ---
 
+## Aggiornamenti (dalla 2.3.0)
+
+Voce **Aggiornamenti** del menu di entrambe le versioni. "Controlla aggiornamenti" legge l'ultima release del repo pubblico `github.com/sirvalerius/LeviathADM` (API GitHub, release "latest", attraverso il proxy di sistema) e la confronta con la versione installata, mostrando le note di rilascio e il link alla pagina.
+
+- **Versione Python**: "Scarica e installa" scarica il pack completo (`LeviathADM-demo.zip`, circa 45 MB) in `.aggiornamenti/` e sostituisce **solo i file dell'app**: `leviathadm/`, `scripts/`, `leviathadm.html`, `leviathadm.cmd`, `avvia_demo.py`, `requirements.txt`, `MANUALE.md`, `README-DEMO.md`, `SCHEMA.md`, `Template/`. Il vault (`PO <anno>/`, `Anagrafica/`, `Aree/`, `Bozze da inviare/`) e il Python embedded (`python/`) non vengono toccati. La versione precedente resta in `.aggiornamenti/backup-<versione>/` (da lì si torna indietro copiando a mano). Dopo l'installazione premi **Riavvia backend**. I `.txt` delle mail già presenti in `Template/` (i testi che puoi aver adattato) restano i tuoi: le versioni nuove vengono messe in `.aggiornamenti/nuovi-<versione>/Template/` per il confronto; i template Word e markdown invece seguono l'app. Dentro un repository git (il vault reale, `.pack/`) l'aggiornamento è rifiutato: lì comanda il sync. Da riga di comando: `python scripts/aggiornamenti.py [--installa] [--zip FILE]`.
+- **Versione Web**: "Aggiorna leviathadm.html" scarica il file della release dal repo e, se `leviathadm.html` sta nella cartella del vault aperta (com'è nel pack), lo sostituisce lasciando la copia precedente come `leviathadm-<versione>.html`; altrimenti lo scarica e lo sostituisci tu. Poi ricarica la pagina (F5). I template e l'app Python si aggiornano dal pack completo.
+
 ## Regole comuni e casi particolari
 
 - **Conflitti di modifica.** Prima di scrivere, l'app verifica che il file non sia cambiato sul disco da quando lo ha letto (nella versione Web: data di modifica e contenuto). In caso di conflitto compare **Ricarica**: il file viene riletto senza svuotare il modulo, poi si risalva.
@@ -193,6 +200,7 @@ Il pulsante **Sync** esegue `scripts/sync.py`: allinea il vault con git, genera 
 | Lettere di fine collaudo (`.docx` dai template, dati dalla scheda/resoconto/Verbale/Anagrafica) | sì | sì |
 | PDF e cartella `da mandare in firma/` | sì (Word) | no: li produce il sync del PC master |
 | Azioni, Sync, Log azioni, Riavvia backend, ricerca Ctrl+K, Apri in Outlook/Apri cartella | sì | no |
+| Aggiornamenti dal repo pubblico | sì (pack completo: app, script, template) | sì (solo `leviathadm.html`) |
 | Requisiti | Python 3.12, Outlook/Word/pandoc per le azioni | Edge o Chrome (103 o successivi per Word e mail) |
 
 Nella versione Web ogni scrittura passa dalle stesse regole del codice Python (chiavi cambiate, sezioni cambiate, scadenze a +5 giorni lavorativi, ✅/❌ nella scheda), verificate dagli stessi dati di riferimento.

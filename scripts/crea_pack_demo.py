@@ -197,6 +197,13 @@ Le date sono relative al giorno in cui il pack è stato generato. La cartella è
 - `Template/copilot/Guida installazione agente.md`: come creare il proprio **agente Copilot Studio** "Resoconti
   PO 2026" (istruzioni in `Istruzioni agente Resoconti.md`, prompt in `Prompt resoconto.txt`);
 - `SCHEMA.md`: formato dei dati del vault. Template Word e markdown in `Template/`.
+
+## Aggiornamenti
+
+Voce **Aggiornamenti** del menu (dalla 2.3.0): controlla l'ultima release pubblica e, nella versione Python,
+scarica il pack e sostituisce solo i file dell'app (il tuo vault e `python/` restano com'erano; la versione precedente
+in `.aggiornamenti/backup-<versione>/`); nella Web sostituisce `leviathadm.html`. Da riga di comando:
+`python\\python.exe -s scripts\\aggiornamenti.py --installa`.
 """
 
 

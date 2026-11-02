@@ -15,8 +15,10 @@ import argparse
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 from datetime import datetime
@@ -77,9 +79,38 @@ def info_release(dati: dict) -> dict:
             "html_url": f"https://raw.githubusercontent.com/{REPO}/{tag}/leviathadm.html"}
 
 
-def _apri(url: str, timeout: int):
+RADICE = Path(__file__).resolve().parents[1]   # vault o pack (scripts/ sta nella radice)
+
+
+def proxy_del_sync(root: Path = RADICE) -> str | None:
+    """`http.proxy` del repo (2.4.1): è il proxy con le credenziali che `sync.py` tiene aggiornato ([P] cambia password).
+    Ciclone git, senza repo o senza chiave: None (resta il proxy di sistema, senza credenziali)."""
+    try:
+        r = subprocess.run(["git", "-C", str(root), "config", "--get", "http.proxy"], capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return (r.stdout or "").strip() or None
+
+
+def _apri_con(proxy: str | None, url: str, timeout: int):
+    # Request nuova a ogni tentativo: il ProxyHandler riscrive l'host della Request (set_proxy), e riusarla in diretta fallirebbe
     req = urllib.request.Request(url, headers={"User-Agent": "LeviathADM-aggiornamenti", "Accept": "application/vnd.github+json"})
-    return urllib.request.urlopen(req, timeout=timeout)   # proxy di sistema (variabili HTTP(S)_PROXY o impostazioni di Windows)
+    if not proxy:
+        return urllib.request.urlopen(req, timeout=timeout)   # proxy di sistema (variabili HTTP(S)_PROXY o impostazioni di Windows)
+    return urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy})).open(req, timeout=timeout)
+
+
+def _apri(url: str, timeout: int, *, proxy: str | None = None, apri_con=_apri_con):
+    """Prima col proxy del sync (credenziali), se c'è; se non risponde (fuori dalla rete ADM) connessione diretta, come fa il sync."""
+    proxy = proxy or proxy_del_sync()
+    if proxy:
+        try:
+            return apri_con(proxy, url, timeout)
+        except urllib.error.HTTPError:
+            raise   # il proxy ha risposto (es. 407 password scaduta, 403): è l'errore vero, da mostrare
+        except OSError:   # URLError, timeout, DNS: proxy irraggiungibile
+            pass
+    return apri_con(None, url, timeout)
 
 
 def ultima_release(timeout: int = 20) -> dict:
@@ -88,13 +119,64 @@ def ultima_release(timeout: int = 20) -> dict:
 
 
 def disponibile(corrente: str, *, leggi=ultima_release) -> dict | None:
-    """Controllo automatico all'avvio (2.4.0): info della release "latest" se più recente di `corrente`, altrimenti None.
-    Mai eccezioni: senza rete/proxy l'app parte come sempre."""
+    """Info della release "latest" se più recente di `corrente`, altrimenti None (solleva se la rete manca)."""
+    r = leggi()
+    return r if piu_recente(r["versione"], corrente) else None
+
+
+def percorso_controllo(root: Path) -> Path:
+    return root / CARTELLA_STATO / "controllo.json"
+
+
+def segnalabile(memo: dict | None, corrente: str) -> dict | None:
+    """Pura (golden `aggiornamenti_segnala`): la release del promemoria da segnalare — se è ancora più recente della
+    versione installata (dopo un'installazione nello stesso giorno non lo è più) e non è stata ignorata."""
+    memo = memo or {}
+    disp = memo.get("disponibile")
+    if not disp or not piu_recente(disp.get("versione", ""), corrente) or memo.get("ignorata") == disp.get("versione"):
+        return None
+    return disp
+
+
+def _leggi_memo(stato: Path) -> dict:
     try:
-        r = leggi()
+        memo = json.loads(stato.read_text(encoding="utf-8"))
+        return memo if isinstance(memo, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _scrivi_memo(stato: Path, memo: dict) -> None:
+    try:
+        stato.parent.mkdir(parents=True, exist_ok=True)
+        stato.write_text(json.dumps(memo, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def controllo_giornaliero(corrente: str, stato: Path, *, oggi: str | None = None, leggi=ultima_release) -> dict | None:
+    """Controllo automatico al primo avvio della giornata (2.4.1): l'esito resta in `stato` (JSON {data, disponibile,
+    ignorata}); nello stesso giorno si riusa senza rete, riconfrontato con la versione installata (`segnalabile`). Una
+    lettura fallita non si registra (si riprova al prossimo avvio) e non solleva: l'app parte come sempre.
+    Replica JS `LV.aggiornamenti.controlloGiornaliero` (localStorage)."""
+    oggi = oggi or datetime.now().strftime("%Y-%m-%d")
+    memo = _leggi_memo(stato)
+    if memo.get("data") == oggi:
+        return segnalabile(memo, corrente)
+    try:
+        r = disponibile(corrente, leggi=leggi)
     except Exception:  # noqa: BLE001 — rete, proxy, API GitHub, JSON
         return None
-    return r if piu_recente(r["versione"], corrente) else None
+    memo = {"data": oggi, "disponibile": r, "ignorata": memo.get("ignorata")}
+    _scrivi_memo(stato, memo)
+    return segnalabile(memo, corrente)
+
+
+def ignora(stato: Path, versione: str) -> None:
+    """Pulsante "Ignora" del banner: quella versione non si segnala più (una successiva sì)."""
+    memo = _leggi_memo(stato)
+    memo["ignorata"] = versione
+    _scrivi_memo(stato, memo)
 
 
 def scarica(url: str, dest: Path, stampa=print, timeout: int = 60) -> Path:

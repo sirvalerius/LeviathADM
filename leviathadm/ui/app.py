@@ -128,10 +128,10 @@ def main() -> None:
 
 
 def _controlla_aggiornamenti() -> None:
-    """2.4.0: una volta per avvio, in un thread (la rete non deve rallentare la prima pagina); la shell mostra il banner."""
+    """2.4.0: in un thread (la rete non deve rallentare la prima pagina); la shell mostra il banner."""
     import aggiornamenti
     from leviathadm import __version__
-    state.AGGIORNAMENTO = aggiornamenti.disponibile(__version__)
+    state.AGGIORNAMENTO = aggiornamenti.controllo_giornaliero(__version__, aggiornamenti.percorso_controllo(VAULT_ROOT))   # 2.4.1: una lettura al giorno
     if state.AGGIORNAMENTO:
         logging.getLogger('leviathadm').info('aggiornamento disponibile: %s', state.AGGIORNAMENTO['versione'])
 

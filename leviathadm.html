@@ -75,7 +75,7 @@ a.bottone { display: inline-block; border: 1px solid var(--primary); border-radi
 window.LV = window.LV || {};
 (function (LV) {
   'use strict';
-  LV.VERSIONE = '3.1.0';   // versioning dal 2026-10-19: un documento per versione in docs/versioni/ (test_versioni.py)
+  LV.VERSIONE = '3.1.1';   // versioning dal 2026-10-19: un documento per versione in docs/versioni/ (test_versioni.py)
   LV.esc =(s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ascolto = {};
   LV.on = (nome, fn) => { (ascolto[nome] ||= []).push(fn); };
@@ -3294,6 +3294,7 @@ window.LV = window.LV || {};
   const etichetta = (tipo) => (LETTERE.find(([t]) => t === tipo) || [])[1] || '';
   const nomeFile = (codice, tipo) => (tipo === 'trasmissione' ? `${codice} ${etichetta(tipo)}.docx` : `${codice} - ${etichetta(tipo)}.docx`);   // convenzione dei file nel vault
   const PARTICELLE = new Set('a e di del della delle dei degli ed per in al alla ai agli su sul'.split(' '));
+  const ACRONIMI = new Set('IT ICT AEO UE IVA IA AI PEC GDPR SIF CED EDP URP'.split(' '));   // 3.1.1: restano in maiuscolo ("Sistemi IT")
   const stems = (idx) => Object.values(idx.note).filter((n) => n.tipo === 'persona').map((n) => LV.modelli.stemDi(n.rel));
 
   const PARTICELLE_COGNOME = new Set('de di del della dello dei degli da dal dalla dalle lo la le li van von mc mac san santa'.split(' '));   // cognomi composti: "De Luca", "Lo Presti"
@@ -3314,7 +3315,7 @@ window.LV = window.LV || {};
   function ufficioDaOrganigramma(denominazione) {   // "GIOCO A DISTANZA E SCOMMESSE" → "Ufficio Gioco a Distanza e Scommesse" (convenzione, non un dato: la finestra lo segnala)
     const parole = String(denominazione || '').trim().split(/\s+/).filter(Boolean);
     if (!parole.length) return '';
-    return 'Ufficio ' + parole.map((p, i) => { const low = p.toLowerCase(); return i > 0 && PARTICELLE.has(low) ? low : low[0].toUpperCase() + low.slice(1); }).join(' ');
+    return 'Ufficio ' + parole.map((p, i) => { const low = p.toLowerCase(); if (ACRONIMI.has(p.replace(/[,.;:]+$/, '').toUpperCase())) return p.toUpperCase(); return i > 0 && PARTICELLE.has(low) ? low : low[0].toUpperCase() + low.slice(1); }).join(' ');
   }
   function direzioneDaSigla(sigla, idx) {   // nome_ufficiale di Anagrafica/Strutture/<sigla>.md, altrimenti la sigla
     const s = String(sigla || '').trim();

@@ -39,6 +39,7 @@ FIELD_BASE = {"trasmissione": "trasmissione_verbale", "estensione": "estensione_
 ESITI = ("POSITIVO", "con riserva", "NEGATIVO")
 _MAPPA_ESITO = {"positivo": "POSITIVO", "con riserva": "con riserva", "negativo": "NEGATIVO"}
 PARTICELLE = set("a e di del della delle dei degli ed per in al alla ai agli su sul".split())
+ACRONIMI = set("IT ICT AEO UE IVA IA AI PEC GDPR SIF CED EDP URP".split())   # 3.1.1: restano in maiuscolo ("Sistemi IT", non "Sistemi It")
 PARTICELLE_COGNOME = set("de di del della dello dei degli da dal dalla dalle lo la le li van von mc mac san santa".split())
 AVVISO_DENOMINAZIONE = "verifica la denominazione nell'intestazione"
 AVVISO_RB = "RB senza direzione/ufficio in Anagrafica: compila a mano (e la scheda della persona)"
@@ -79,7 +80,10 @@ def ufficio_da_organigramma(denominazione: str) -> str:
     out = []
     for i, p in enumerate(parole):
         low = p.lower()
-        out.append(low if (i > 0 and low in PARTICELLE) else low[:1].upper() + low[1:])
+        if p.rstrip(",.;:").upper() in ACRONIMI:
+            out.append(p.upper())
+        else:
+            out.append(low if (i > 0 and low in PARTICELLE) else low[:1].upper() + low[1:])
     return "Ufficio " + " ".join(out)
 
 

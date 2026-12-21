@@ -1,3 +1,3 @@
 """LeviathADM — dashboard Python sul vault PO 2026. Dal 2026-10-23 avanza insieme alla versione web
 (leviathadm.html): un documento per versione in docs/versioni/."""
-__version__ = "3.1.0"
+__version__ = "3.1.1"

@@ -104,6 +104,11 @@ def _archivia_convocazione(stem: str) -> bool:
             moved = True
     if not moved:
         print(f"    WARN: convocazione {stem} non trovata nella root del rilascio")
+    elif stem.endswith("Convocazione Collaudo"):   # dal 3.0.0: In Collaudo
+        import avanza_stato
+        esito = avanza_stato.avanza_scheda(root / f"{codice}.md")
+        if esito:
+            print(f"    Stato: {esito[0] or '(vuoto)'} → {esito[1]}")
     return moved
 
 

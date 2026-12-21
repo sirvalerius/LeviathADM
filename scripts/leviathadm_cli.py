@@ -2,7 +2,7 @@
 Nessun prompt; exit 0/1; output UTF-8.
 
   leviathadm_cli.py convocazione-startup CODICE --data AAAA-MM-GG [--ora 10:00] [--durata 30] [--alternativa TESTO]...
-  leviathadm_cli.py convocazione-collaudo CODICE [--data AAAA-MM-GG] [--ora 10:00] [--durata 60] --pdf FILE --documento TESTO --verifica TESTO...
+  leviathadm_cli.py convocazione-collaudo CODICE [--data AAAA-MM-GG] [--ora 10:00] [--durata 60] --pdf FILE [--documento TESTO] [--verifica TESTO]... [--verifiche-libere]
   leviathadm_cli.py prepara-firma CODICE --lettera {trasmissione,estensione}
   leviathadm_cli.py genera-lettere CODICE [--lettera trasmissione|estensione]... [--sovrascrivi] [--adm NOME]... [--sogei NOME]...
                     [--esito POSITIVO|"con riserva"|NEGATIVO] [--direzione ...] [--ufficio ...] [--area-staff ...]
@@ -42,12 +42,43 @@ def cmd_startup(a) -> int:
     return 0
 
 
+def _piano_dal_pdf(pdf: Path) -> dict:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from leviathadm.vault.piano_test import estrai_da_pdf
+    try:
+        return estrai_da_pdf(pdf)
+    except Exception:                                   # PDF illeggibile: nessun caso riconosciuto
+        return {"documento": "", "verifiche": [], "formato": ""}
+
+
 def cmd_collaudo(a) -> int:
     from genera_convocazione import genera_convocazione_collaudo
+    # 2.7.5: i casi di test sono quelli del Piano di Test, non i titoli delle sezioni (collaudo ADM940-01-1E: 4 sezioni
+    # al posto di 13 casi). Estuario --verifica si leggono dal PDF; una lista a mano di lunghezza diversa è rifiutata.
+    piano = _piano_dal_pdf(Path(a.pdf)) if not (a.verifica and a.verifiche_libere) else {"verifiche": [], "documento": ""}
+    pdf_v = piano["verifiche"]
+    if not a.verifica:
+        if not pdf_v:
+            print("ERRORE: nel PDF non riconosco i casi di test del Piano di Test: indicali con --verifica, uno per caso "
+                  "(ID · descrizione), dal capitolo Piano di Test — mai i titoli delle sezioni.")
+            return 1
+        a.verifica = pdf_v
+    elif pdf_v and len(a.verifica) != len(pdf_v) and not a.verifiche_libere:
+        print(f"ERRORE: {len(a.verifica)} verifiche indicate, ma il Piano di Test del PDF ha {len(pdf_v)} casi:")
+        for v in pdf_v:
+            print(f"  - {v}")
+        print("Ometti --verifica per usarli, o --verifiche-libere se la lista diversa è voluta.")
+        return 1
+    a.documento = a.documento or piano.get("documento", "")
+    if not a.documento:
+        print("ERRORE: indica --documento (codice del documento di analisi): nel PDF non lo riconosco.")
+        return 1
     r = genera_convocazione_collaudo(a.codice, a.verifica, a.documento, Path(a.pdf),
                                      data=date.fromisoformat(a.data) if a.data else None, ora=a.ora, durata_min=a.durata,
-                                     organizer=a.organizzatore or None)
+                                     organizer=a.organizzatore or None, ics=a.ics)
     print(f"Convocazione: {r['eml']}\nVerbale: {r['verbale']}\nData: {r['data']}\nA: {r['to']}\nCc: {', '.join(r['cc'])}")
+    if r.get("ics"):
+        print(f"Invito .ics: {r['ics']} (PDF incorporato; da aprire in Outlook classico e inviare)")
     if r.get("bozza_eliminata"):
         print(f"Bozza precedente eliminata: {r['bozza_eliminata']}")
     if r.get("verbale_rinominato"):
@@ -77,6 +108,10 @@ def cmd_firma(a) -> int:
 def cmd_lettere(a) -> int:
     import genera_lettere as GL
     dati = GL.dati_lettere(a.codice)
+    lettere = a.lettera or list(GL.LETTERE)
+    if dati.get("fonte_nomi") == "team" and "trasmissione" in lettere and a.adm is None and a.sogei is None:
+        print(f"ERRORE: {GL.AVVISO_TEAM}. Indica i presenti con --adm/--sogei.")   # 2.7.3: mai il team in silenzio
+        return 1
     if a.adm is not None: dati["adm"] = a.adm
     if a.sogei is not None: dati["sogei"] = a.sogei
     for k, v in (("esito", a.esito), ("direzione", a.direzione), ("ufficio", a.ufficio), ("area_staff", a.area_staff)):
@@ -147,8 +182,10 @@ def main(argv=None) -> int:
     s = sub.add_parser("convocazione-collaudo")
     s.add_argument("codice"); s.add_argument("--data")
     s.add_argument("--ora", default="10:00"); s.add_argument("--durata", type=int, default=60)
-    s.add_argument("--pdf", required=True); s.add_argument("--documento", required=True)
-    s.add_argument("--verifica", action="append", required=True); s.add_argument("--organizzatore", default=""); s.set_defaults(fn=cmd_collaudo)
+    s.add_argument("--pdf", required=True); s.add_argument("--documento", default="")
+    s.add_argument("--verifica", action="append"); s.add_argument("--organizzatore", default="")
+    s.add_argument("--verifiche-libere", action="store_true", help="non confrontare --verifica col Piano di Test del PDF (app)")
+    s.add_argument("--ics", action="store_true", help="anche l'invito .ics da solo, col PDF incorporato (2.7.0)"); s.set_defaults(fn=cmd_collaudo)
     s = sub.add_parser("proponi-data-collaudo")
     s.add_argument("codice"); s.set_defaults(fn=cmd_proponi)
     s = sub.add_parser("prepara-firma")

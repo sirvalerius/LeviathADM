@@ -20,7 +20,7 @@ LAVORI = VAULT / "PO 2026"
 sys.path.insert(0, str(Path(__file__).parent))
 from mail_utils import parse_frontmatter, update_frontmatter_keys  # noqa: E402
 
-ORDINE = ["Da Avviare", "Bozza", "Startup", "Analisi", "In corso", "In Verifica", "Collaudo", "Concluso"]
+ORDINE = ["Da Avviare", "Bozza", "Startup", "Analisi", "In corso", "In Verifica", "Collaudo da pianificare", "In Collaudo", "Collaudo", "Concluso"]
 RINOMINATO = "Rinominato"
 _SEZ_RIUNIONI = re.compile(r"^## Riunioni\s*$(.*?)(?=^## |\Z)", re.M | re.S)
 
@@ -50,8 +50,14 @@ def _data_passata(v: str, oggi: date) -> bool:
         return False
 
 
-def suggerisci(fm: dict, riunioni: list[dict], oggi: date) -> str | None:
-    """Stato suggerito dai fatti della scheda, o None. `riunioni`: dict con `fase` e `inviato` (bool)."""
+def convocato(cartella: Path) -> bool:
+    """Convocazione di collaudo segnata come inviata: un `* Convocazione Collaudo.eml` in `inviati/` del rilascio."""
+    return any((cartella / "inviati").glob("* Convocazione Collaudo.eml"))
+
+
+def suggerisci(fm: dict, riunioni: list[dict], oggi: date, convocato: bool = False) -> str | None:
+    """Stato suggerito dai fatti della scheda, o None. `riunioni`: dict con `fase` e `inviato` (bool);
+    `convocato`: convocazione di collaudo inviata (dal 3.0.0, stato In Collaudo)."""
     fasi = [((r.get("fase") or "").strip().lower(), bool(r.get("inviato"))) for r in riunioni]
     g = lambda k: fm.get(k, "")  # noqa: E731
     if _data_passata(g("data_rilascio_effettiva"), oggi) or _pieno(g("protocollo_estensione_esercizio")) \
@@ -62,8 +68,11 @@ def suggerisci(fm: dict, riunioni: list[dict], oggi: date) -> str | None:
             or any(_vero(g(k)) for k in ("trasmissione_verbale_in_firma", "trasmissione_verbale_protocollata",
                                         "estensione_esercizio_in_firma")):
         return "Collaudo"
-    if _pieno(g("protocollo_disponibilita_collaudo")) or _pieno(g("data_disponibilita_collaudo")) \
-            or any(f.startswith("collaudo") for f, _ in fasi):
+    if convocato:
+        return "In Collaudo"
+    if _pieno(g("protocollo_disponibilita_collaudo")) or _pieno(g("data_disponibilita_collaudo")):
+        return "Collaudo da pianificare"
+    if any(f.startswith("collaudo") for f, _ in fasi):
         return "In Verifica"
     if any(f.startswith("sal") for f, _ in fasi) or _pieno(g("protocollo_analisi")) \
             or _pieno(g("protocollo_approvazione_analisi")):
@@ -75,12 +84,12 @@ def suggerisci(fm: dict, riunioni: list[dict], oggi: date) -> str | None:
     return None
 
 
-def avanza(fm: dict, riunioni: list[dict], oggi: date) -> str | None:
+def avanza(fm: dict, riunioni: list[dict], oggi: date, convocato: bool = False) -> str | None:
     """Nuovo stato da scrivere, o None: solo in avanti, mai Rinominato, mai con stato_manuale."""
     stato = (fm.get("stato") or "").strip()
     if stato == RINOMINATO or _vero(fm.get("stato_manuale", "")):
         return None
-    s = suggerisci(fm, riunioni, oggi)
+    s = suggerisci(fm, riunioni, oggi, convocato)
     return s if s and rango(s) > rango(stato) else None
 
 
@@ -125,7 +134,7 @@ def avanza_scheda(path: Path, oggi: date | None = None) -> tuple[str, str] | Non
     fm = parse_frontmatter(text)
     if not fm:
         return None          # senza frontmatter update_frontmatter_keys non scriverebbe: nessun esito fasullo
-    nuovo = avanza(fm, riunioni_da_testo(text), oggi or date.today())
+    nuovo = avanza(fm, riunioni_da_testo(text), oggi or date.today(), convocato(path.parent))
     if not nuovo:
         return None
     update_frontmatter_keys(path, {"stato": nuovo})
@@ -145,7 +154,7 @@ def avanza_tutte(oggi: date | None = None, dry_run: bool = False,
             if dry_run:
                 text = scheda.read_text(encoding="utf-8")
                 fm = parse_frontmatter(text)
-                nuovo = avanza(fm, riunioni_da_testo(text), oggi)
+                nuovo = avanza(fm, riunioni_da_testo(text), oggi, convocato(scheda.parent))
                 esito = ((fm.get("stato", "") or "").strip(), nuovo) if nuovo else None
             else:
                 esito = avanza_scheda(scheda, oggi)

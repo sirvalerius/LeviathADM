@@ -16,7 +16,7 @@ Il vault markdown **è** il database. Due consumatori: **LeviathADM** (lato uman
 | `codice_sottoprogetto` | `ADMxxx-xx` | |
 | `codice_progetto` | `ADMxxx` | |
 | `descrizione_progetto` / `descrizione_sottoprogetto` / `descrizione_rilascio` | testo | mai inventarle: fonte Excel PO |
-| `stato` | uno di: `Da Avviare`, `Bozza`, `Startup`, `Analisi`, `In corso`, `In Verifica`, `Collaudo`, `Concluso` (in quest'ordine) | dal 2026-10-27 lo scrivono anche gli automatismi, solo in avanti (v. "Avanzamento automatico dello stato") |
+| `stato` | uno di: `Da Avviare`, `Bozza`, `Startup`, `Analisi`, `In corso`, `In Verifica`, `Collaudo da pianificare`, `In Collaudo`, `Collaudo`, `Concluso` (in quest'ordine; `Collaudo da pianificare` e `In Collaudo` dal 3.0.0) | dal 2026-10-27 lo scrivono anche gli automatismi, solo in avanti (v. "Avanzamento automatico dello stato") |
 | `stato_manuale` | `true`/assente (vuoto = assente: le app lasciano la chiave vuota quando si toglie la spunta) | opzionale: blocca l'avanzamento automatico dello stato sulla scheda (lo stato suggerito resta solo mostrato) |
 | `pm`, `ra`, `rp` | `Nome Cognome` (rp può essere doppio: `X - Y`) | |
 | `struttura_business` | sigla direzione (es. `DGIO`) | |
@@ -61,7 +61,9 @@ lo **stato suggerito**; vince la condizione più alta:
 | Startup | riga Riunioni con fase che inizia per `Startup` |
 | Analisi | riga con fase che contiene `Analisi` |
 | In corso | riga con fase che inizia per `SAL`; o `protocollo_analisi` / `protocollo_approvazione_analisi` valorizzati |
-| In Verifica | `protocollo_disponibilita_collaudo` o `data_disponibilita_collaudo` valorizzati (anche `DA COMPLETARE`); o riga con fase `Collaudo…` |
+| In Verifica | riga con fase `Collaudo…` (senza disponibilità a collaudo registrata) |
+| Collaudo da pianificare | `protocollo_disponibilita_collaudo` o `data_disponibilita_collaudo` valorizzati (anche `DA COMPLETARE`), nessuna convocazione di collaudo inviata (dal 3.0.0; prima era In Verifica) |
+| In Collaudo | convocazione di collaudo segnata come inviata: un `* Convocazione Collaudo.eml` in `inviati/` del rilascio (casella di Bozze da inviare o "Segna inviata"; dal 3.0.0) |
 | Collaudo | `data_collaudo_effettiva` ISO non futura; o `protocollo_collaudo`; o riga `Collaudo…` con ✅; o `trasmissione_verbale_in_firma` / `trasmissione_verbale_protocollata` / `estensione_esercizio_in_firma` = true |
 | Concluso | `data_rilascio_effettiva` ISO non futura; o `protocollo_estensione_esercizio`; o `estensione_esercizio_protocollata` = true |
 

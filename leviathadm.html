@@ -75,7 +75,7 @@ a.bottone { display: inline-block; border: 1px solid var(--primary); border-radi
 window.LV = window.LV || {};
 (function (LV) {
   'use strict';
-  LV.VERSIONE = '2.4.1';   // versioning dal 2026-10-19: un documento per versione in docs/versioni/ (test_versioni.py)
+  LV.VERSIONE = '3.1.0';   // versioning dal 2026-10-19: un documento per versione in docs/versioni/ (test_versioni.py)
   LV.esc =(s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ascolto = {};
   LV.on = (nome, fn) => { (ascolto[nome] ||= []).push(fn); };
@@ -300,7 +300,7 @@ window.LV = window.LV || {};
 (function (LV) {
   'use strict';
   const M = LV.md;
-  const STATI = ['Da Avviare', 'Bozza', 'Startup', 'In corso', 'Analisi', 'In Verifica', 'Collaudo', 'Concluso'];
+  const STATI = ['Da Avviare', 'Bozza', 'Startup', 'In corso', 'Analisi', 'In Verifica', 'Collaudo da pianificare', 'In Collaudo', 'Collaudo', 'Concluso'];
   const CAMPI_TEAM = [['pm', 'PM'], ['ra', 'RA'], ['rp', 'RP'], ['struttura_business', 'Struttura business'],
                       ['referente_business', 'Referente business'], ['referente_sogei', 'Referente SOGEI']];
   const CAMPI_DATE = [['data_fine_analisi', 'Fine analisi'], ['data_disponibilita_collaudo', 'Disponibilità collaudo'],
@@ -410,42 +410,50 @@ data_disponibilita_collaudo:
    Solo in avanti, mai Rinominato, mai con stato_manuale: true. */
 (function (LV) {
   'use strict';
-  const ORDINE = ['Da Avviare', 'Bozza', 'Startup', 'Analisi', 'In corso', 'In Verifica', 'Collaudo', 'Concluso'];
+  const ORDINE = ['Da Avviare', 'Bozza', 'Startup', 'Analisi', 'In corso', 'In Verifica', 'Collaudo da pianificare', 'In Collaudo', 'Collaudo', 'Concluso'];
   const RINOMINATO = 'Rinominato';
   const rango = (s) => ORDINE.indexOf((s || '').trim());
   const vero = (v) => (v || '').trim().toLowerCase() === 'true';
   const pieno = (v) => !!(v || '').trim();
   const dataPassata = (v, oggiIso) => { const s = (v || '').trim(); return LV.cruscotto.isoValida(s) && s <= oggiIso; };
 
-  function suggerisci(fm, riunioni, oggiIso) {
+  function convocato(dirRel) {   // avanza_stato.convocato: un "* Convocazione Collaudo.eml" in inviati/ del rilascio
+    const pre = `${dirRel}/inviati/`;
+    return Object.keys((LV.indice && LV.indice.files) || {}).some((k) => k.startsWith(pre) && !k.slice(pre.length).includes('/') && k.endsWith(' Convocazione Collaudo.eml'));
+  }
+  const cartella = (rel) => rel.split('/').slice(0, -1).join('/');
+
+  function suggerisci(fm, riunioni, oggiIso, convocato = false) {
     const fasi = (riunioni || []).map((r) => [((r.fase || '')).trim().toLowerCase(), !!r.inviato]);
     const g = (k) => fm[k] || '';
     if (dataPassata(g('data_rilascio_effettiva'), oggiIso) || pieno(g('protocollo_estensione_esercizio')) || vero(g('estensione_esercizio_protocollata'))) return 'Concluso';
     if (dataPassata(g('data_collaudo_effettiva'), oggiIso) || pieno(g('protocollo_collaudo')) || fasi.some(([f, inv]) => f.startsWith('collaudo') && inv)
         || ['trasmissione_verbale_in_firma', 'trasmissione_verbale_protocollata', 'estensione_esercizio_in_firma'].some((k) => vero(g(k)))) return 'Collaudo';
-    if (pieno(g('protocollo_disponibilita_collaudo')) || pieno(g('data_disponibilita_collaudo')) || fasi.some(([f]) => f.startsWith('collaudo'))) return 'In Verifica';
+    if (convocato) return 'In Collaudo';
+    if (pieno(g('protocollo_disponibilita_collaudo')) || pieno(g('data_disponibilita_collaudo'))) return 'Collaudo da pianificare';
+    if (fasi.some(([f]) => f.startsWith('collaudo'))) return 'In Verifica';
     if (fasi.some(([f]) => f.startsWith('sal')) || pieno(g('protocollo_analisi')) || pieno(g('protocollo_approvazione_analisi'))) return 'In corso';
     if (fasi.some(([f]) => f.includes('analisi'))) return 'Analisi';
     if (fasi.some(([f]) => f.startsWith('startup'))) return 'Startup';
     return null;
   }
 
-  function avanza(fm, riunioni, oggiIso) {   // nuovo stato da scrivere, o null
+  function avanza(fm, riunioni, oggiIso, convocato = false) {   // nuovo stato da scrivere, o null
     const stato = (fm.stato || '').trim();
     if (stato === RINOMINATO || vero(fm.stato_manuale)) return null;
-    const s = suggerisci(fm, riunioni, oggiIso);
+    const s = suggerisci(fm, riunioni, oggiIso, convocato);
     return s && rango(s) > rango(stato) ? s : null;
   }
 
   function avanzamento(r, oggiIso) {   // rilascio.avanzamento_stato: {da, a, manuale} per badge e pulsante, o null
     const fm = r.frontmatter || {};
     if ((fm.stato || '').trim() === RINOMINATO) return null;
-    const s = suggerisci(fm, r.riunioni || [], oggiIso);
+    const s = suggerisci(fm, r.riunioni || [], oggiIso, !!r.rel && convocato(cartella(r.rel)));
     if (!s || rango(s) <= rango(r.stato)) return null;
     return { da: r.stato || '', a: s, manuale: vero(fm.stato_manuale) };
   }
 
-  LV.stato = { ORDINE, RINOMINATO, rango, suggerisci, avanza, avanzamento };
+  LV.stato = { ORDINE, RINOMINATO, rango, convocato, cartella, suggerisci, avanza, avanzamento };
 })(window.LV);
 
 /* === 27_resoconti.js === */
@@ -1302,16 +1310,19 @@ data_disponibilita_collaudo:
     if (!('RIUNIONE' in sez) || !('OBIETTIVO' in sez)) throw new Error('resoconto senza le sezioni ## RIUNIONE/OBIETTIVO (export docx2md?): il .docx generato sarebbe vuoto');
     const data = LV.docx.datiDaMd(f.text);
     const oggi = LV.cruscotto.oggi();
-    data.data_compilazione = ddmmyyyy(oggi);
+    const conserva = (LV.md.parseFrontmatter(f.text).inviato || '').trim().toLowerCase() === 'true';   // 2.4.3: già inviato → DATA COMPILAZIONE conservata (rigenera_resoconto.imposta_data_compilazione)
+    if (!conserva) data.data_compilazione = ddmmyyyy(oggi);
     const relTpl = `Template/${LV.docx.nomeTemplate(data)}`;
     if (!(relTpl in LV.indice.files)) throw new Error(`template assente nel vault: ${relTpl}`);
     const bytes = await LV.docx.riempi(await leggiBinario(relTpl), data);
     await controllaInvariato(rel, f.lastModified);   // guardia PRIMA del Word: mai un .docx dal testo vecchio sopra un .md cambiato (writers.rigenera_docx: _guardia per prima)
     const relDocx = rel.replace(/\.md$/, '.docx');
     await scriviBinario(relDocx, bytes);   // prima il Word: se la scrittura fallisce (file aperto) il .md resta com'era
-    const testo = f.text.replace(/^data_compilazione:.*$/m, `data_compilazione: ${oggi}`)
-      .replace(/(\|\s*\*\*DATA COMPILAZIONE\*\*\s*\|\s*).*?(\s*\|)/, (m, a, b) => a + ddmmyyyy(oggi) + b);
-    await scriviFile(rel, testo, f.lastModified);
+    if (!conserva) {   // bozza: data di oggi anche nel .md (frontmatter + tabella RESOCONTO); inviato: il .md resta com'è
+      const testo = f.text.replace(/^data_compilazione:.*$/m, `data_compilazione: ${oggi}`)
+        .replace(/(\|\s*\*\*DATA COMPILAZIONE\*\*\s*\|\s*).*?(\s*\|)/, (m, a, b) => a + ddmmyyyy(oggi) + b);
+      await scriviFile(rel, testo, f.lastModified);
+    }
     let mailEliminata = false;
     for (const e of ['.msg', '.eml']) {
       const k = rel.replace(/\.md$/, e);
@@ -1390,7 +1401,7 @@ data_disponibilita_collaudo:
   }
   // ---- convocazioni (fase 7): genera_convocazione_startup / _collaudo — .eml con invito + PDF, Verbale mai sovrascritto ----
   const generaConvocazione = (o) => inBlocco(() => _generaConvocazione(o));
-  async function _generaConvocazione({ schedaRel, tipo, dataIso, ora, durata, organizzatore, alternative = [], pdfRel = null, documento = '', verifiche = [] }) {
+  async function _generaConvocazione({ schedaRel, tipo, dataIso, ora, durata, organizzatore, alternative = [], pdfRel = null, documento = '', verifiche = [], ics = false }) {
     const f = LV.indice.files[schedaRel];
     if (!f || f.text === null) throw new Error(`Scheda non in indice: ${schedaRel}`);
     const fm = LV.md.parseFrontmatter(f.text), dir = schedaRel.split('/').slice(0, -1).join('/');
@@ -1406,16 +1417,22 @@ data_disponibilita_collaudo:
     const calendario = LV.conv.ics({ codice, descrizione, dataIso, ora, durata, corpo, organizzatore, a: dest.a, cc: dest.cc, tipo });
     const relEml = `${dir}/${LV.conv.nomeEml(codice, dataIso, tipo)}`;
     await scriviBinario(relEml, LV.conv.eml({ oggetto: LV.conv.oggetto(tipo, codice, descrizione), corpo, organizzatore, a: dest.a, cc: dest.cc, calendario, allegato }));
-    let verbale = null, verbaleEsistente = false, verbaleRinominato = null, bozzaEliminata = null;
+    let verbale = null, verbaleEsistente = false, verbaleRinominato = null, bozzaEliminata = null, relIcs = null;
+    if (!startup) {   // 2.7.0: invito .ics da solo col PDF incorporato; senza, un .ics superato della stessa data va via
+      const k = relEml.replace(/\.eml$/, '.ics');
+      if (ics) { relIcs = k; await scriviBinario(k, new TextEncoder().encode(LV.conv.ics({ codice, descrizione, dataIso, ora, durata, corpo, organizzatore, a: dest.a, cc: dest.cc, tipo, allegato }))); }
+      else if (k in LV.indice.files) await eliminaFile(k);
+    }
     if (!startup) {
       const inRoot = (k) => k.startsWith(`${dir}/`) && k.split('/').length === dir.split('/').length + 1, re = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       // "Collaudo già svolto" (esito compilato, data già passata, data_collaudo_effettiva nella scheda): bozza e Verbale di quel collaudo
       // restano com'erano; altrimenti, al cambio di data, la bozza precedente non inviata viene eliminata e il Verbale rinominato.
       const oggi = LV.cruscotto.oggi(), effettiva = LV.md.parseData(fm.data_collaudo_effettiva || '');
       const dataNelNome = (k) => { const m = /(\d{4})(\d{2})(\d{2})/.exec(k.split('/').at(-1).slice(codice.length)); return m ? `${m[1]}-${m[2]}-${m[3]}` : ''; };
-      const vecchieEml = Object.keys(LV.indice.files).filter((k) => inRoot(k) && k !== relEml && new RegExp(`^${re(codice)} - \\d{8} Convocazione Collaudo\\.eml$`).test(k.split('/').at(-1))
+      const vecchie = (ext) => Object.keys(LV.indice.files).filter((k) => inRoot(k) && k !== relEml.replace(/\.eml$/, ext) && new RegExp(`^${re(codice)} - \\d{8} Convocazione Collaudo\\${ext}$`).test(k.split('/').at(-1))
         && !effettiva && !(dataNelNome(k) < oggi));
-      for (const k of vecchieEml) { await eliminaFile(k); bozzaEliminata = k; }
+      for (const k of vecchie('.eml')) { await eliminaFile(k); bozzaEliminata = k; }
+      for (const k of vecchie('.ics')) await eliminaFile(k);
       verbale = `${dir}/${LV.conv.nomeVerbale(codice, dataIso)}`;
       const giu = verbale.toLowerCase();
       verbaleEsistente = Object.keys(LV.indice.files).some((k) => k.toLowerCase() === giu);   // come creaFile: NTFS non distingue le maiuscole
@@ -1438,7 +1455,7 @@ data_disponibilita_collaudo:
         } else await creaFile(verbale, LV.conv.verbale({ codice, descrizione, documento, verifiche, dataIso, oggiIso: LV.cruscotto.oggi() }));
       }
     }
-    return { eml: relEml, verbale, verbaleEsistente, verbaleRinominato, bozzaEliminata, a: dest.a, cc: dest.cc, mancanti: dest.mancanti };
+    return { eml: relEml, ics: relIcs, verbale, verbaleEsistente, verbaleRinominato, bozzaEliminata, a: dest.a, cc: dest.cc, mancanti: dest.mancanti };
   }
   // ---- lettere di fine collaudo (fase 8): .docx dai template nella root del rilascio; PDF e cartella firma restano al sync del master ----
   function letteraEsistente(dirRilascio, label) {   // stesso glob di daFirmare: qualunque *<Lettera>.docx della root, anche con l'altra forma del nome
@@ -1514,14 +1531,16 @@ data_disponibilita_collaudo:
     await preflightMosse(sorgenti, `${dir}/inviati`, []);
     const coppie = sorgenti.map((k) => [k, `${dir}/inviati/${k.split('/').at(-1)}`]);
     await spostaConRollback(coppie);
-    return { spostati: coppie.map(([, d]) => d) };
+    const codice = dir.split('/').at(-1), stato = / Convocazione Collaudo$/.test(stem)   // dal 3.0.0: In Collaudo
+      ? await avanzaStato(`${dir}/${codice}.md`).catch(() => null) : null;
+    return { spostati: coppie.map(([, d]) => d), stato };
   }
   async function avanzaStato(schedaRel, oggiIso) {   // writers.avanza_stato_dopo: stato solo in avanti dai fatti della scheda; {da, a} o null
     const f = LV.indice.files[schedaRel];
     if (!f || f.text === null) return null;
     const fm = LV.md.parseFrontmatter(f.text);
     const riunioni = LV.modelli.riunioni(LV.md.splitSections(LV.md.splitBody(f.text)).Riunioni || '');
-    const nuovo = LV.stato.avanza(fm, riunioni, oggiIso || LV.cruscotto.oggi());
+    const nuovo = LV.stato.avanza(fm, riunioni, oggiIso || LV.cruscotto.oggi(), LV.stato.convocato(LV.stato.cartella(schedaRel)));
     if (!nuovo) return null;
     await scriviFile(schedaRel, LV.md.updateFrontmatterKeys(f.text, { stato: nuovo }), f.lastModified);
     return { da: (fm.stato || '').trim(), a: nuovo };
@@ -1553,6 +1572,17 @@ data_disponibilita_collaudo:
     Object.assign(f, { lastModified: (await f.handle.getFile()).lastModified });
     reindicizza();
     return rel;
+  }
+  function percorsoCartella(pathname = location.pathname, htmlNelVault = !!(LV.indice && LV.indice.files && LV.indice.files['leviathadm.html']), nome = LV.radice && LV.radice.nome, protocollo = location.protocol) {
+    // 2.4.2: il browser non rivela il percorso della cartella aperta; lo si conosce solo quando leviathadm.html sta nella sua radice
+    // (com'è nel pack), dal percorso di questa pagina. Altrimenti resta il solo nome della cartella.
+    if (htmlNelVault && pathname && protocollo === 'file:') {   // 2.4.4: da http://localhost (leviathadm-web.cmd) l'indirizzo non dice dove sta la cartella
+      const parti = decodeURIComponent(pathname).replace(/^\/+/, '').split('/');
+      parti.pop();
+      const p = parti.join('/');
+      return /^[A-Za-z]:/.test(p) ? p.replace(/\//g, '\\') : '/' + p;
+    }
+    return nome || null;
   }
   async function leggiTestoDi(rel) {   // testo di un file dell'indice anche se non .md (es. il .pdf.txt della protocollazione); null se assente
     const f = LV.indice.files[rel];
@@ -1617,7 +1647,7 @@ data_disponibilita_collaudo:
   function annoDefault() { const oggi = new Date().getFullYear(); const anni = LV.indice?.anni || []; return anni.includes(oggi) ? oggi : (anni[0] || oggi); }
   LV.vault = { ESCLUSE, escluso, normalizzaTesto, costruisciIndice, apriDaMappa, apriHandle, apriCartella, riapri, nomeCartellaSalvata, dimenticaCartella, salvaHandle, CHIAVE_HANDLE, ricarica, rilascio, annoDefault,
                ConflittoModifica, scriviFile, creaFile, ricaricaFile, reindicizza, inBlocco, spostaFile, eliminaFile, riportaInBozza, rilascioPerCartella,
-               segnaInviato, segnaConvocazioneInviata, segnaDefinitivoInviato, registraCollaudo, registraVariazione, segnaLettera, protocollaLettera, leggiTestoDi, aggiornaHtml, chiudiApprovazione, avanzaStato,
+               segnaInviato, segnaConvocazioneInviata, segnaDefinitivoInviato, registraCollaudo, registraVariazione, segnaLettera, protocollaLettera, leggiTestoDi, percorsoCartella, aggiornaHtml, chiudiApprovazione, avanzaStato,
                leggiBinario, scriviBinario, adottaDalDisco, rigeneraDocx, pdfDelRilascio, pdfDelRilascioEFonti, generaMail, generaMailDefinitiva, generaConvocazione, letteraEsistente, generaLettere };
 })(window.LV);
 
@@ -2083,6 +2113,7 @@ data_disponibilita_collaudo:
       if (i < 4) { const r = righe(t3)[i + 1], cs = celle(r); setCellText(cs[0], ruolo); setCellText(cs[1], ufficio); setCellText(cs[2], nome); }
       else addTableRow(t3, [ruolo, ufficio, nome]);
     });
+    righe(t3).slice(ordinati.length + 1, 5).forEach((r) => r.parentNode.removeChild(r));   // 2.7.2: righe del template non usate
     const sogei = data.sogei_participants || [];
     for (let i = 0; i < Math.min(sogei.length, 3); i++) { const cs = celle(righe(t4)[i + 1]); setCellText(cs[0], ''); setCellText(cs[1], ''); setCellText(cs[2], sogei[i]); }
     for (let i = sogei.length; i < 3; i++) setCellText(celle(righe(t4)[i + 1])[2], '');
@@ -2306,6 +2337,7 @@ data_disponibilita_collaudo:
   function collaudoResocontoPronto(rel, anno, oggiIso) {
     const fm = fmDi(rel);
     if (low(fm.tipo_riunione).trim() !== 'collaudo') return true;
+    if ((files()[rel].text || '').toLowerCase().replace(/\s+/g, ' ').includes('approvazione telematicamente in sede di riunione')) return false;   // approvato in riunione: niente mail
     const codice = (fm.codice_rilascio || '').trim() || cartellaDi(rel);
     const s = schedaRel(anno, codice);
     if (!esiste(s)) return false;
@@ -2313,10 +2345,20 @@ data_disponibilita_collaudo:
     if (!isoValida(raw)) return false;
     return raw <= oggiIso;
   }
+  // build_scadenze.convocazione_collaudo_inviata: una convocazione di collaudo archiviata in inviati/ (invio
+  // confermato) per una riunione dalla disponibilità in poi assolve l'obbligo: niente più riga tassativa.
+  function convocazioneCollaudoInviata(rel, dispIso) {
+    const dir = rel.slice(0, rel.lastIndexOf('/')) + '/inviati/', soglia = dispIso.replace(/-/g, '');
+    return rels().some((r) => {
+      if (!r.startsWith(dir) || r.slice(dir.length).includes('/')) return false;
+      const m = / - (\d{8}) Convocazione Collaudo\.eml$/.exec(r);
+      return !!m && m[1] >= soglia;
+    });
+  }
   const DATE_RE = /scadenza:\s*(\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})/i;
   function scadenze(anno, oggiIso) {
     const entries = [];
-    for (const { fm, codice, text } of schede(anno)) {
+    for (const { rel, fm, codice, text } of schede(anno)) {
       const descr = fm.descrizione_rilascio || '', stato = fm.stato || '';
       const storica = stato === 'Rinominato' || stato === 'Concluso';
       for (const [label, prev, eff] of [['Fine analisi', fm.data_fine_analisi, fm.data_fine_analisi], ['Collaudo', fm.data_collaudo_prevista, fm.data_collaudo_effettiva], ['Rilascio', fm.data_rilascio_prevista, fm.data_rilascio_effettiva]]) {
@@ -2325,7 +2367,7 @@ data_disponibilita_collaudo:
         if (d) entries.push({ codice, descr, tipo: label, data: d, note: '', stato, tassativo: false });
       }
       const disp = parseDate(fm.data_disponibilita_collaudo || '');
-      if (disp && !(fm.data_collaudo_effettiva || '').trim()) {
+      if (disp && !(fm.data_collaudo_effettiva || '').trim() && !convocazioneCollaudoInviata(rel, disp)) {
         const provvisoria = (fm.protocollo_disponibilita_collaudo || '').toUpperCase().includes('DA COMPLETARE');
         let nota = `TASSATIVO — disponibilità a collaudo del ${fmtDate(disp)}`;
         if (provvisoria) nota += ' (PROVVISORIA: data SOGEI, protocollo ADM non ancora noto — la scadenza reale potrebbe essere successiva)';
@@ -2539,9 +2581,38 @@ window.LV = window.LV || {};
     if (!m) return null;
     return `${2000 + +m[3]}-${String(+m[1]).padStart(2, '0')}-${String(+m[2]).padStart(2, '0')}`;
   }
-  function parse(bytes, nomeFile) {
+  const SOGLIA_PRESENZA_S = 120;   // 2.7.3: chi resta collegato meno di 2 minuti non è un presente (parse_presenze.SOGLIA_PRESENZA_S)
+  function durataS(testo) {   // "1h 2m 3s" / "52m 21s" / "34m" / "23s" → secondi; null se assente o illeggibile (conta come presente)
+    const m = /^(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+)s)?$/.exec(String(testo || '').trim());
+    if (!m || !(m[1] || m[2] || m[3])) return null;
+    return (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0);
+  }
+  const chiave = (nome) => String(nome).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+  function anagraficaDaIndice() {   // {stem: {organizzazione, email}} dalle note persona dell'indice (anagrafica_del_vault)
+    if (!LV.indice) return {};
+    const out = {};
+    for (const n of Object.values(LV.indice.note || {})) {
+      if (n.tipo === 'persona') out[LV.modelli.stemDi(n.rel)] = { organizzazione: (n.frontmatter || {}).organizzazione || '', email: (n.frontmatter || {}).email || '' };
+    }
+    return out;
+  }
+  function inAnagrafica(nome, anagrafica) {   // stesso nome in qualunque rotazione delle parole ("Anna Zanni" = "Zanni Anna")
+    const t = chiave(nome).split(' '), rot = new Set(t.map((_, i) => [...t.slice(i), ...t.slice(0, i)].join(' ')));
+    for (const [stem, info] of Object.entries(anagrafica)) if (rot.has(chiave(stem))) return [stem, info];
+    return null;
+  }
+  function avvisoBrevi(p) {   // parse_presenze.avviso_brevi
+    const fmt = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`);
+    const b = (p && p.brevi) || [];
+    const n = (p && p.da_nome) || [], out = [];   // 2.7.4: riconosciuti solo dal nome digitato in Teams
+    if (b.length) out.push(`Esclusi dai presenti perché collegati meno di 2 minuti: ${b.map((x) => `${x.nome} (${fmt(x.durata_s)})`).join(', ')}`);
+    if (n.length) out.push(`Riconosciuti solo dal nome (accesso Teams non verificato): ${n.join(', ')} — conferma che abbiano partecipato davvero`);
+    return out.join('. ');
+  }
+  function parse(bytes, nomeFile, anagrafica) {   // anagrafica {stem: {organizzazione, email}}; assente → quella dell'indice aperto
+    const an = anagrafica || anagraficaDaIndice();
     const righe = decodifica(bytes).split(/\r\n|\r|\n/);
-    const out = { titolo: '', data: dataDalNome(nomeFile || '') || '', adm: [], sogei: [], altri: [] };
+    const out = { titolo: '', data: dataDalNome(nomeFile || '') || '', adm: [], sogei: [], altri: [], brevi: [], da_nome: [] };
     for (const r of righe) {
       if (r.includes('Titolo')) { const p = r.split('\t'); if (p.length >= 2) { out.titolo = p[1].trim().replace(/^"|"$/g, ''); break; } }
     }
@@ -2555,11 +2626,18 @@ window.LV = window.LV || {};
       const parti = r.split('\t').map((p) => p.trim());
       if (!header) { if (parti.length && ['nome', 'name'].includes(parti[0].toLowerCase())) header = true; continue; }
       if (parti.length < 2 || !parti[0]) continue;
-      const nome = normalizzaNome(parti[0]), email = (parti[4] || '').toLowerCase(), ruolo = parti[6] || '';
+      let nome = normalizzaNome(parti[0]), email = (parti[4] || '').toLowerCase();
+      const ruolo = parti[6] || '';
       const k = nome.toLowerCase();
       if (visti.has(k)) continue;
       visti.add(k);
-      const org = classifica(email);
+      const durata = durataS(parti[3] || '');
+      if (durata !== null && durata < SOGLIA_PRESENZA_S) { out.brevi.push({ nome, email, durata_s: durata }); continue; }
+      let org = classifica(email);
+      if (org === 'altro') {
+        const t = inAnagrafica(nome, an), o = t ? String(t[1].organizzazione || '').trim().toUpperCase() : '';
+        if (o === 'ADM' || o === 'SOGEI') { nome = t[0]; email = email || String(t[1].email || '').trim().toLowerCase(); org = o.toLowerCase(); out.da_nome.push(nome); }
+      }
       if (org === 'adm') out.adm.push({ nome, email, ruolo_teams: ruolo });
       else if (org === 'sogei') out.sogei.push({ nome, email });
       else out.altri.push({ nome, email });
@@ -2576,7 +2654,7 @@ window.LV = window.LV || {};
       && ((rel.startsWith(radice) && !rel.slice(radice.length).includes('/')) || rel.startsWith(fonti))).sort();
     return candidati.find((rel) => re.test(rel.split('/').at(-1))) || null;
   }
-  LV.presenze = { decodifica, normalizzaNome, classifica, dataDalNome, parse, trovaCsv };
+  LV.presenze = { decodifica, normalizzaNome, classifica, dataDalNome, parse, trovaCsv, durataS, avvisoBrevi, SOGLIA_PRESENZA_S };
 })(window.LV);
 
 /* === 37_anagrafica_stub.js === */
@@ -2797,6 +2875,7 @@ window.LV = window.LV || {};
             const a = await LV.anagrafica.aggiornaDaPresenze(p);
             out.messaggi.push(`${nome}: ${p.adm.length} ADM, ${p.sogei.length} SOGEI, ${p.altri.length} altri; stub Anagrafica creati: ${a.created.length}`);
             for (const err of a.errori) out.messaggi.push(`${nome}: ${err}`);
+            if (LV.presenze.avvisoBrevi(p)) out.messaggi.push(`${nome}: ${LV.presenze.avvisoBrevi(p)}`);
             out.presenze = p;
           } catch (err) { out.messaggi.push(`${nome}: salvato, ma non leggibile come presenze (${err.message})`); }
         }
@@ -2843,7 +2922,7 @@ window.LV = window.LV || {};
     return s;
   }
   function inline(t) {
-    // i wikilink si riconoscono sul testo grezzo: apostrofi e & nei nomi (es. [[Vortice Ali' Biagio]]) non devono
+    // i wikilink si riconoscono sul testo grezzo: apostrofi e & nei nomi (es. [[Burrasca Ali' Biagio]]) non devono
     // passare dall'escape prima della regex (&#39; contiene il # che chiude il target)
     const s = String(t ?? '');
     let out = '', pos = 0;
@@ -2968,21 +3047,111 @@ window.LV = window.LV || {};
     return c.length ? c[0] : null;
   }
 
-  // ---- destinatari (_recipients + avvisa_email_mancanti + referente SOGEI della startup) ----
+  // ---- Estrai dal PDF (piano_test.estrai_piano_test, dal 2.6.0): segmenti {p, x, y, f, t} di LV.pdf.segmenti ----
+  const CODICE_DOC = /[A-Z]{2}-\d{2}-[A-Z]{2}-[0-9A-Z]{2}/g;
+  const ID_CASO = /^[A-Z]{1,6}(?:[-_][A-Z]{1,6})*[-_]?\d{1,3}$/;   // AR-01, REC-IC-01, TC_001; 2.7.6 anche T1
+  const SCHEDA = /\bID\s*(TC\s*\d+)\s*Nome\s+(.+?)\s+Caso di Test/g;
+  const FINE = /PIANIFICAZIONEDELL|MODIFICHEINCORSO/;
+  const stessaRiga = (a, b) => a.p === b.p && Math.abs(a.y - b.y) <= 0.5 * Math.max(a.f, b.f, 1);
+  const separatore = (a, b) => (!stessaRiga(a, b) || /\s$/.test(a.t) || /^\s/.test(b.t) ? ' ' : '');
+  const unisci = (segs) => segs.map((s, i) => (i ? separatore(segs[i - 1], s) : '') + s.t).join('').replace(/\s+/g, ' ').trim();
+  const senzaSpazi = (t) => t.replace(/ /g, '');
+  function codiceDocumento(segs) {   // il più frequente (intestazione di pagina); a pari merito il primo incontrato
+    const conta = new Map();
+    const conteggia = (riga) => { for (const m of riga.matchAll(CODICE_DOC)) conta.set(m[0], (conta.get(m[0]) || 0) + 1); };
+    let riga = '';
+    segs.forEach((s, i) => { if (i && !stessaRiga(segs[i - 1], s)) { conteggia(riga); riga = ''; } riga += senzaSpazi(s.t); });
+    conteggia(riga);
+    let top = '', n = 0;
+    for (const [c, k] of conta) if (k > n) { top = c; n = k; }
+    return top;
+  }
+  function eIntestazione(segs, i) {
+    const s = segs[i];
+    if (!s.t.trim().toLowerCase().startsWith('descrizione')) return false;
+    if (!segs.slice(Math.max(0, i - 2), i).some((p) => p.p === s.p && p.t.trim().toLowerCase().endsWith('id'))) return false;
+    return segs.slice(i + 1, i + 10).filter((p) => p.p === s.p).map((p) => p.t.trim().toLowerCase()).some((t) => t.includes('risultato') || t.includes('output'));
+  }
+  const nuovaRiga = (segs, k) => k === 0 || !stessaRiga(segs[k - 1], segs[k]);
+  function leggiId(segs, k, xId) {   // [ID, indice dopo] o null
+    const s = segs[k];
+    if (!nuovaRiga(segs, k) || (xId !== null && Math.abs(s.x - xId) > 3)) return null;
+    let testo = '', trovato = null;
+    for (let j = k; j < Math.min(k + 6, segs.length); j++) {
+      const t = segs[j];
+      if (j > k && (t.p !== s.p || (!stessaRiga(segs[j - 1], t) && Math.abs(t.x - s.x) > 3))) break;
+      testo += senzaSpazi(t.t);
+      if (testo.length > 16) break;
+      if (ID_CASO.test(testo)) trovato = [testo, j + 1];
+    }
+    return trovato;
+  }
+  function fineCella(prec, s, xDopo) {
+    if (s.p !== prec.p || s.y > prec.y + 0.5 * Math.max(prec.f, 1)) return true;
+    if (xDopo !== null) return s.x >= xDopo - 3;
+    return stessaRiga(prec, s) && s.x - (prec.x + prec.t.length * prec.f * 0.5) > 2.5 * prec.f;
+  }
+  function fineCapitolo(segs, k) {
+    if (!nuovaRiga(segs, k)) return false;
+    let riga = '';
+    for (const t of segs.slice(k, k + 12)) { if (t !== segs[k] && !stessaRiga(segs[k], t)) break; riga += t.t; }
+    return FINE.test(riga.replace(/\s+/g, '').toUpperCase());
+  }
+  function righeTabella(segs) {
+    const righe = [];
+    let xId = null, xDopo = null;
+    let k = segs.length;
+    for (let i = 0; i < segs.length; i++) if (eIntestazione(segs, i)) { k = i + 1; break; }
+    while (k < segs.length) {
+      if (righe.length && fineCapitolo(segs, k)) break;
+      const trovato = leggiId(segs, k, xId);
+      if (!trovato) { k++; continue; }
+      if (xId === null) xId = segs[k].x;
+      const caso = trovato[0];
+      k = trovato[1];
+      const cella = [];
+      while (k < segs.length && !leggiId(segs, k, xId)) {
+        const t = segs[k];
+        if (!cella.length) { if (t.p !== segs[k - 1].p) break; }   // riga spezzata a fine pagina: descrizione persa
+        else if (fineCella(cella[cella.length - 1], t, xDopo)) {
+          const u = cella[cella.length - 1];
+          if (xDopo === null && t.p === u.p && t.y > u.y && t.x > cella[0].x + 5) xDopo = t.x;
+          break;
+        }
+        cella.push(t);
+        k++;
+      }
+      if (cella.length && !righe.some((r) => r.split(' · ')[0] === caso)) righe.push(`${caso} · ${unisci(cella)}`);
+    }
+    return righe;
+  }
+  function estraiPianoTest(segs) {   // {documento, verifiche, formato: 'schede' | 'tabella' | ''}
+    const documento = codiceDocumento(segs), testo = unisci(segs), schede = [];
+    for (const m of testo.matchAll(SCHEDA)) { const v = `${m[1].replace(/\s+/g, '')} · ${m[2].trim()}`; if (!schede.includes(v)) schede.push(v); }
+    if (schede.length) return { documento, verifiche: schede, formato: 'schede' };
+    const righe = righeTabella(segs);
+    return { documento, verifiche: righe, formato: righe.length ? 'tabella' : '' };
+  }
+  const estraiDaPdf = async (bytes) => estraiPianoTest(await LV.pdf.segmenti(bytes));
+  function esitoEstrazione(r) {   // [messaggio, tipo di toast]: ui/pages/convocazione.esito_estrazione
+    if (!r.documento && !r.verifiche.length) return ['Nel PDF non trovo né il codice del documento né un Piano di Test riconoscibile: compila a mano.', 'avviso'];
+    if (!r.verifiche.length) return [`Trovato il documento ${r.documento}, ma nessun Piano di Test riconoscibile: scrivi i casi di test a mano.`, 'avviso'];
+    return [`Estratti ${r.verifiche.length} casi di test${r.documento ? ` e il documento ${r.documento}` : ''}: ricontrolla prima di generare.`, 'ok'];
+  }
+
+  // ---- destinatari (_recipients + avvisa_email_mancanti): team di progetto, per SOGEI solo referente_sogei (2.7.7) ----
   const stems = (idx) => Object.values(idx.note).filter((n) => n.tipo === 'persona').map((n) => LV.modelli.stemDi(n.rel))
     .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));   // come persone() di 34_mail.js
-  function destinatari(testoScheda, idx, { startup = false } = {}) {
+  function destinatari(testoScheda, idx) {   // il terzo argomento { startup } dei chiamanti non serve più (2.7.7)
     const team = LV.sk.teamFromRelease(testoScheda, stems(idx)), email = (n) => LV.mail.email(n, idx);
     const pm = new Set((team.PM || []).map(email));
     const emails = (role) => (team[role] || []).map(email);
     const pool = emails('RA').length ? emails('RA') : emails('RB');
     const a = pool.find((e) => !e.includes('[') && !pm.has(e)) || '';
+    const sogei = (LV.md.parseFrontmatter(testoScheda).referente_sogei || '').trim();
     const cc = [];
-    for (const role of ['RA', 'RP', 'RB', 'SOGEI']) for (const e of emails(role)) if (!e.includes('[') && !pm.has(e) && e !== a && !cc.includes(e)) cc.push(e);
-    if (startup) {   // alla startup la riga SOGEI è spesso "[da completare]": referente dal frontmatter
-      const sogei = (LV.md.parseFrontmatter(testoScheda).referente_sogei || '').trim();
-      if (sogei) { const em = email(sogei); if (!em.includes('[') && em !== a && !cc.includes(em)) cc.push(em); }
-    }
+    for (const e of [...emails('RA'), ...emails('RP'), ...emails('RB'), ...(sogei ? [email(sogei)] : [])])
+      if (!e.includes('[') && !pm.has(e) && e !== a && !cc.includes(e)) cc.push(e);
     const mancanti = [];
     for (const [ruolo, nomi] of Object.entries(team)) for (const n of nomi) if (email(n).includes('[')) mancanti.push(`${ruolo} ${n}`);
     return { a, cc, mancanti };
@@ -3031,7 +3200,7 @@ window.LV = window.LV || {};
     return out.join('\r\n');
   }
   const stampUtc = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  function ics({ codice, descrizione, dataIso, ora, durata, corpo, organizzatore, a, cc, tipo, uid = crypto.randomUUID(), stamp = stampUtc() }) {
+  function ics({ codice, descrizione, dataIso, ora, durata, corpo, organizzatore, a, cc, tipo, uid = crypto.randomUUID(), stamp = stampUtc(), allegato = null }) {
     const [hh, mm] = ora.split(':').map(Number);
     const inizio = new Date(Date.UTC(+dataIso.slice(0, 4), +dataIso.slice(5, 7) - 1, +dataIso.slice(8, 10), hh, mm));
     const fine = new Date(inizio.getTime() + durata * 60000);
@@ -3048,6 +3217,7 @@ window.LV = window.LV || {};
       'LOCATION:Microsoft Teams', `DESCRIPTION:${icsEscape(corpo)}`, `ORGANIZER:mailto:${organizzatore}`,
     ];
     for (const em of [a, ...cc]) if (em && !em.includes('[')) righe.push(`ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${em}`);
+    if (allegato) righe.push(`ATTACH;FMTTYPE=application/pdf;ENCODING=BASE64;VALUE=BINARY;X-FILENAME="${allegato.nome}":${b64(allegato.bytes)}`);   // 2.7.0: invito .ics da solo
     righe.push('STATUS:CONFIRMED', 'SEQUENCE:0', 'TRANSP:OPAQUE', 'END:VEVENT', 'END:VCALENDAR');
     return righe.map(icsFold).join('\r\n') + '\r\n';
   }
@@ -3110,7 +3280,7 @@ window.LV = window.LV || {};
 
   LV.conv = { GIORNI, proponiDataCollaudo, dataProposta, giorniLavorativiDopo, formattaGiorno, formattaAlternativa, validaOra, alternativeDaRighe,
               parsePianoTest, trovaPianoTest, destinatari, corpoCollaudo, corpoStartup, oggetto, pulisciVerifiche, ics, icsNormalizzato, eml,
-              verbale, nomeVerbale, nomeEml, organizzatoreDefault };
+              verbale, nomeVerbale, nomeEml, organizzatoreDefault, estraiPianoTest, estraiDaPdf, codiceDocumento, esitoEstrazione };
 })(window.LV);
 
 /* === 42_lettere.js === */
@@ -3157,6 +3327,8 @@ window.LV = window.LV || {};
   const AVVISO_DENOMINAZIONE = 'verifica la denominazione nell\'intestazione';
   const AVVISO_RB = 'RB senza direzione/ufficio in Anagrafica: compila a mano (e la scheda della persona)';
   const AVVISO_EFFETTIVA = 'non compariranno in Da firmare finché il collaudo non è registrato come svolto';
+  const AVVISO_TEAM = 'presenti presi dal team della scheda, non dal report presenze Teams: indica chi ha davvero partecipato (salva il report presenze del collaudo e rigenera le lettere)';
+  const AVVISO_INCOMPLETA = 'il resoconto di collaudo ha ancora la lista partecipanti incompleta: presenti non presi dal resoconto';
 
   function datiLettere(r, idx) {   // sincrono: scheda, ultimo resoconto di collaudo, Verbale, Anagrafica; il CSV presenze lo aggiunge datiLettereConCsv
     const fm = LV.md.parseFrontmatter(idx.files[r.rel].text), codice = r.codice;
@@ -3165,13 +3337,15 @@ window.LV = window.LV || {};
     const ultimo = collaudi.at(-1), testoRes = ultimo ? idx.files[ultimo.rel].text : '';
     const team = LV.sk.teamFromRelease(idx.files[r.rel].text, stems(idx));
     let adm = [], sogei = [], fonte_nomi = '';
-    if (testoRes) { const p = LV.mail.partecipantiDaResoconto(testoRes); if (p.adm.length || p.sogei.length) { adm = p.adm; sogei = p.sogei; fonte_nomi = 'resoconto'; } }
+    if (testoRes && testoRes.includes('[lista incompleta')) avvisi.push(AVVISO_INCOMPLETA);   // 2.7.3: il resoconto precompilato non dice chi c'era
+    else if (testoRes) { const p = LV.mail.partecipantiDaResoconto(testoRes); if (p.adm.length || p.sogei.length) { adm = p.adm; sogei = p.sogei; fonte_nomi = 'resoconto'; } }
     if (!fonte_nomi) {
       adm = ['PM', 'RA', 'RP', 'RB'].flatMap((k) => team[k] || []);
       sogei = [...(team.SOGEI || [])];
       const ref = (fm.referente_sogei || '').trim();
       if (ref && !sogei.includes(ref)) sogei.unshift(ref);
       fonte_nomi = adm.length || sogei.length ? 'team' : '';
+      if (fonte_nomi) avvisi.push(AVVISO_TEAM);   // datiLettereConCsv lo toglie se trova il report presenze
     }
     const pulisci = (n) => cognomeNome(n, idx).filter(Boolean).join(' ');   // suffissi via, "Nome Cognome" raddrizzato: ciò che si vede nella finestra è ciò che finisce nel Word
     adm = adm.map(pulisci).filter((n) => n && !n.startsWith('[')); sogei = sogei.map(pulisci).filter((n) => n && !n.startsWith('['));
@@ -3191,16 +3365,22 @@ window.LV = window.LV || {};
     avvisi.push(AVVISO_DENOMINAZIONE);
     const eff = LV.md.parseData(fm.data_collaudo_effettiva || '');
     if (!eff || eff > LV.cruscotto.oggi()) avvisi.push(AVVISO_EFFETTIVA);
+    const dn = ultimo ? (/ - (\d{8}) /.exec(ultimo.rel.split('/').at(-1)) || [])[1] : '';   // senza data effettiva: la data del resoconto (_data_nel_nome)
+    const dataCsv = eff || (dn ? `${dn.slice(0, 4)}-${dn.slice(4, 6)}-${dn.slice(6)}` : '');
     return { progetto: (fm.codice_progetto || '').trim(), descrizione_progetto: (fm.descrizione_progetto || '').trim(), sottoprogetto: (fm.codice_sottoprogetto || '').trim(),
              rilascio: `${codice} – ${(fm.descrizione_rilascio || '').trim()}`, adm, sogei, fonte_nomi, esito, direzione, ufficio, area_staff: 'Area di Staff', rb, avvisi,
-             csvRel: !testoRes || fonte_nomi !== 'resoconto' ? (eff ? LV.presenze.trovaCsv(r.rel.split('/').slice(0, -1).join('/'), eff) : null) : null };
+             csvRel: fonte_nomi !== 'resoconto' && dataCsv ? LV.presenze.trovaCsv(r.rel.split('/').slice(0, -1).join('/'), dataCsv) : null };
   }
   async function datiLettereConCsv(r, idx) {   // senza nomi dal resoconto: CSV presenze della data del collaudo prima del team
     const d = datiLettere(r, idx);
     if (d.fonte_nomi !== 'resoconto' && d.csvRel) {
       try {
         const p = LV.presenze.parse(await LV.vault.leggiBinario(d.csvRel), d.csvRel.split('/').at(-1));
-        if (p.adm.length || p.sogei.length) { d.adm = p.adm.map((x) => x.nome); d.sogei = p.sogei.map((x) => x.nome); d.fonte_nomi = 'csv'; }
+        if (p.adm.length || p.sogei.length) {
+          d.adm = p.adm.map((x) => x.nome); d.sogei = p.sogei.map((x) => x.nome); d.fonte_nomi = 'csv';
+          d.avvisi = d.avvisi.filter((a) => a !== AVVISO_TEAM);
+          if (LV.presenze.avvisoBrevi(p)) d.avvisi.push(LV.presenze.avvisoBrevi(p));
+        }
       } catch (e) { d.avvisi.push(`CSV presenze non leggibile: ${e.message}`); }
     }
     return d;
@@ -3269,7 +3449,7 @@ window.LV = window.LV || {};
   }
 
   LV.lettere = { LETTERE, etichetta, nomeFile, cognomeNome, ufficioDaOrganigramma, direzioneDaSigla, esitoDaResoconto, datiLettere, datiLettereConCsv,
-                 residui, riempiTrasmissione, riempiEstensione, AVVISO_DENOMINAZIONE, AVVISO_RB, AVVISO_EFFETTIVA };
+                 residui, riempiTrasmissione, riempiEstensione, AVVISO_DENOMINAZIONE, AVVISO_RB, AVVISO_EFFETTIVA, AVVISO_TEAM, AVVISO_INCOMPLETA };
 })(window.LV);
 
 /* === 43_proposta.js === */
@@ -3381,12 +3561,20 @@ window.LV = window.LV || {};
     const tokens = [];
     for (const riga of (text || '').replace(/\r\n/g, '\n').split('\n')) for (const t of riga.split('\t')) if (t.trim()) tokens.push(t.trim());
     let numero = null, data = null, registro = '', direzione = 'U';
-    for (const t of tokens) {
-      if (numero === null && /^\d+(\/\d{4})?$/.test(t)) numero = t;
-      else if (numero !== null && data === null && iso(t)) data = iso(t);
-      else if (data !== null) {
+    for (let i = 0; i < tokens.length; i++) {   // numero = il primo seguito subito da una data (scheda Arcipelago sopra: 2.7.10)
+      const t = tokens[i];
+      if (numero === null) { if (/^\d+(\/\d{4})?$/.test(t) && i + 1 < tokens.length && iso(tokens[i + 1])) { numero = t; data = iso(tokens[i + 1]); i++; } }
+      else {
         const m = /^\(([UEI])\)\s*(.*)$/i.exec(t);
         if (m) { direzione = m[1].toUpperCase(); registro = titolo(m[2]); } else if (!registro) registro = titolo(t);
+      }
+    }
+    if (numero === null) {   // solo la scheda di Arcipelago: N. protocollo e Data Chiusura (chiusura alla protocollazione)
+      data = null;
+      for (let i = 0; i + 1 < tokens.length; i++) {
+        const a = tokens[i].toLowerCase(), b = tokens[i + 1];
+        if (a === 'n. protocollo' && /^\d+$/.test(b)) numero = b;
+        else if (a === 'data chiusura' && iso(b.split(/\s+/)[0])) data = iso(b.split(/\s+/)[0]);
       }
     }
     return numero === null || data === null ? null : { numero, data, registro, direzione };
@@ -3518,16 +3706,301 @@ window.LV = window.LV || {};
   LV.aggiornamenti = { REPO, API_LATEST, ZIP_COMPLETO, ZIP_WEB, parseVersione, confronta, piuRecente, infoRelease, ultimaRelease, disponibile, segnalabile, controlloGiornaliero, ignora, scaricaHtml, scaricaFile };
 })(window.LV);
 
+/* === 46_pdf.js === */
+/* Lettore PDF minimo per "Estrai dal PDF" (dal 2.6.0): segmenti di testo {p, x, y, f, t} nell'ordine del contenuto, come
+   leviathadm/vault/piano_test.segmenti_pdf (pypdf), da passare a LV.conv.estraiPianoTest. Copre i PDF delle specifiche
+   (Word e Adobe): oggetti anche in object stream, FlateDecode, font Type0 Identity-H e semplici (ToUnicode o WinAnsi),
+   form XObject (intestazioni). Niente cifratura, font Type3, immagini. */
+window.LV = window.LV || {};
+(function (LV) {
+  'use strict';
+  const latin1 = (b) => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return s; };
+  const bytesDi = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0) & 0xff);
+
+  async function inflate(bytes) {   // zlib (FlateDecode); stream rovinato → vuoto
+    try {
+      const out = new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate')));
+      return new Uint8Array(await out.arrayBuffer());
+    } catch (e) { return new Uint8Array(0); }
+  }
+
+  // ---- lessico e oggetti: nomi = stringhe JS, stringhe PDF = {s: latin1}, riferimenti = {r: n}, operatori = {op} ----
+  const SPAZIO = new Set([0, 9, 10, 12, 13, 32].map((c) => String.fromCharCode(c)));
+  const DELIM = new Set('()<>[]{}/%');
+  class Lessico {
+    constructor(s, pos = 0) { this.s = s; this.pos = pos; }
+    salta() {
+      const s = this.s;
+      for (;;) {
+        while (this.pos < s.length && SPAZIO.has(s[this.pos])) this.pos++;
+        if (s[this.pos] !== '%') return;
+        while (this.pos < s.length && s[this.pos] !== '\n' && s[this.pos] !== '\r') this.pos++;
+      }
+    }
+    parola() { const s = this.s, i = this.pos; while (this.pos < s.length && !SPAZIO.has(s[this.pos]) && !DELIM.has(s[this.pos])) this.pos++; return s.slice(i, this.pos); }
+    stringa() {   // (...) con annidamento ed escape
+      const s = this.s; let out = '', liv = 1; this.pos++;
+      while (this.pos < s.length) {
+        let c = s[this.pos++];
+        if (c === '\\') {
+          c = s[this.pos++];
+          const m = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' }[c];
+          if (m) out += m;
+          else if (c >= '0' && c <= '7') { let o = c; while (o.length < 3 && s[this.pos] >= '0' && s[this.pos] <= '7') o += s[this.pos++]; out += String.fromCharCode(parseInt(o, 8) & 0xff); }
+          else if (c === '\r') { if (s[this.pos] === '\n') this.pos++; }
+          else if (c !== '\n') out += c;
+          continue;
+        }
+        if (c === '(') liv++;
+        else if (c === ')' && --liv === 0) break;
+        out += c;
+      }
+      return { s: out };
+    }
+    esadecimale() {
+      const fine = this.s.indexOf('>', this.pos);
+      let h = this.s.slice(this.pos + 1, fine).replace(/[^0-9a-fA-F]/g, '');
+      this.pos = fine + 1;
+      if (h.length % 2) h += '0';
+      let out = '';
+      for (let i = 0; i < h.length; i += 2) out += String.fromCharCode(parseInt(h.slice(i, i + 2), 16));
+      return { s: out };
+    }
+    valore() {   // un oggetto; undefined a fine testo
+      this.salta();
+      const s = this.s, c = s[this.pos];
+      if (c === undefined) return undefined;
+      if (c === '/') { this.pos++; return this.parola(); }
+      if (c === '(') return this.stringa();
+      if (c === '<') {
+        if (s[this.pos + 1] !== '<') return this.esadecimale();
+        this.pos += 2; const d = {};
+        for (;;) { this.salta(); if (s.startsWith('>>', this.pos) || this.pos >= s.length) { this.pos += 2; return d; } const k = this.valore(); d[k] = this.valore(); }
+      }
+      if (c === '[') {
+        this.pos++; const a = [];
+        for (;;) { this.salta(); if (s[this.pos] === ']' || this.pos >= s.length) { this.pos++; return a; } a.push(this.valore()); }
+      }
+      if (c === ']' || c === '>' || c === ')' || c === '{' || c === '}') { this.pos++; return { op: c }; }
+      const w = this.parola();
+      if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(w)) {   // numero, o "n g R"
+        const dopo = this.pos; this.salta(); const w2 = this.parola();
+        if (/^\d+$/.test(w) && /^\d+$/.test(w2)) { this.salta(); if (this.parola() === 'R') return { r: +w }; }
+        this.pos = dopo;
+        return parseFloat(w);
+      }
+      if (w === 'true') return true;
+      if (w === 'false') return false;
+      if (w === 'null') return null;
+      if (!w) { this.pos++; return { op: c }; }
+      return { op: w };
+    }
+  }
+
+  // ---- documento: oggetti indiretti trovati scorrendo il file (l'ultimo vince) e negli object stream ----
+  async function apri(bytes) {
+    const s = latin1(bytes), pos = new Map(), compressi = new Map();
+    const re = /(?:^|[\r\n])[ \t]*(\d+)[ \t\r\n]+\d+[ \t\r\n]+obj\b/g;
+    for (let m; (m = re.exec(s));) pos.set(+m[1], m.index + m[0].length);
+    const cache = new Map();
+    const grezzo = (n) => {   // {v, flusso?: byte grezzi}
+      if (cache.has(n)) return cache.get(n);
+      let out = { v: compressi.has(n) ? compressi.get(n) : null };
+      if (pos.has(n)) {
+        const lx = new Lessico(s, pos.get(n)), v = lx.valore();
+        out = { v };
+        lx.salta();
+        if (v && typeof v === 'object' && s.startsWith('stream', lx.pos)) {
+          let i = lx.pos + 6; if (s[i] === '\r') i++; if (s[i] === '\n') i++;
+          cache.set(n, out);   // /Length indiretto: niente ricorsione infinita
+          let len = risolvi(v.Length);
+          if (typeof len !== 'number' || !s.slice(i + len, i + len + 24).replace(/^\s+/, '').startsWith('endstream')) {
+            len = s.indexOf('endstream', i) - i;   // /Length sbagliato: fino a endstream, senza l'a capo finale
+            while (len > 0 && (s[i + len - 1] === '\n' || s[i + len - 1] === '\r')) len--;
+          }
+          out.flusso = bytes.subarray(i, i + Math.max(0, len));
+        }
+      }
+      cache.set(n, out);
+      return out;
+    };
+    const risolvi = (v) => { for (let g = 0; v && typeof v === 'object' && 'r' in v && g < 32; g++) v = grezzo(v.r).v; return v; };
+    const decodifica = async (dict, flusso) => {
+      const f = risolvi(dict.Filter), filtri = Array.isArray(f) ? f : f ? [f] : [];
+      let b = flusso;
+      for (const x of filtri) { if (x === 'FlateDecode' || x === 'Fl') b = await inflate(b); else return new Uint8Array(0); }
+      return b;
+    };
+    const flussoDi = async (ref) => { const o = ref && 'r' in ref ? grezzo(ref.r) : null; return o && o.flusso ? decodifica(o.v, o.flusso) : new Uint8Array(0); };
+    for (const n of pos.keys()) {   // object stream: oggetti compressi (quelli diretti hanno la precedenza)
+      const o = grezzo(n);
+      if (!o.flusso || o.v.Type !== 'ObjStm') continue;
+      const t = latin1(await decodifica(o.v, o.flusso)), lx = new Lessico(t), coppie = [];
+      for (let i = 0; i < (o.v.N || 0); i++) coppie.push([lx.valore(), lx.valore()]);
+      for (const [num, off] of coppie) if (!pos.has(num)) compressi.set(num, new Lessico(t, (o.v.First || 0) + off).valore());
+    }
+    cache.clear();
+    return { risolvi, flussoDi, oggetti: () => [...new Set([...pos.keys(), ...compressi.keys()])].map((n) => grezzo(n).v) };
+  }
+
+  // ---- font: codici → testo e larghezze ----
+  const WINANSI = { 0x80: 0x20ac, 0x82: 0x201a, 0x83: 0x0192, 0x84: 0x201e, 0x85: 0x2026, 0x86: 0x2020, 0x87: 0x2021, 0x88: 0x02c6, 0x89: 0x2030, 0x8a: 0x0160,
+    0x8b: 0x2039, 0x8c: 0x0152, 0x8e: 0x017d, 0x91: 0x2018, 0x92: 0x2019, 0x93: 0x201c, 0x94: 0x201d, 0x95: 0x2022, 0x96: 0x2013, 0x97: 0x2014, 0x98: 0x02dc,
+    0x99: 0x2122, 0x9a: 0x0161, 0x9b: 0x203a, 0x9c: 0x0153, 0x9e: 0x017e, 0x9f: 0x0178 };
+  const utf16 = (s) => { let o = ''; for (let i = 0; i + 1 < s.length; i += 2) o += String.fromCharCode((s.charCodeAt(i) << 8) | s.charCodeAt(i + 1)); return o; };
+  const codice = (s) => { let n = 0; for (const c of s) n = n * 256 + c.charCodeAt(0); return n; };
+  function cmap(testo) {   // ToUnicode: bfchar e bfrange (anche con array)
+    const m = new Map(), lx = new Lessico(testo);
+    let modo = null, buf = [];
+    for (let v; (v = lx.valore()) !== undefined;) {
+      if (v && v.op) {
+        if (v.op === 'beginbfchar' || v.op === 'beginbfrange') { modo = v.op; buf = []; }
+        else if (v.op === 'endbfchar') { for (let i = 0; i + 1 < buf.length; i += 2) m.set(codice(buf[i].s), utf16(buf[i + 1].s)); modo = null; }
+        else if (v.op === 'endbfrange') {
+          for (let i = 0; i + 2 < buf.length; i += 3) {
+            const lo = codice(buf[i].s), hi = codice(buf[i + 1].s), d = buf[i + 2];
+            for (let c = lo; c <= hi && c - lo < 65536; c++) {
+              if (Array.isArray(d)) { if (d[c - lo]) m.set(c, utf16(d[c - lo].s)); }
+              else { const u = utf16(d.s); m.set(c, u.slice(0, -1) + String.fromCharCode(u.charCodeAt(u.length - 1) + c - lo)); }
+            }
+          }
+          modo = null;
+        }
+        continue;
+      }
+      if (modo) buf.push(v);
+    }
+    return m;
+  }
+  async function font(doc, ref) {
+    const F = doc.risolvi(ref) || {}, R = doc.risolvi;
+    const tu = F.ToUnicode ? cmap(latin1(await doc.flussoDi(F.ToUnicode))) : null;
+    if (F.Subtype === 'Type0') {
+      const D = R((R(F.DescendantFonts) || [])[0]) || {}, larg = new Map(), W = R(D.W) || [];
+      for (let i = 0; i < W.length;) {
+        const a = R(W[i]), b = R(W[i + 1]);
+        if (Array.isArray(b)) { b.forEach((w, k) => larg.set(a + k, R(w))); i += 2; } else { for (let c = a; c <= b; c++) larg.set(c, R(W[i + 2])); i += 3; }
+      }
+      const dw = R(D.DW) ?? 1000;
+      return { byte: 2, testo: (c) => (tu && tu.get(c)) || '', larghezza: (c) => (larg.get(c) ?? dw) / 1000 };
+    }
+    const primo = R(F.FirstChar) || 0, W = R(F.Widths) || [], diff = new Map();
+    const enc = R(F.Encoding);
+    if (enc && enc.Differences) { let c = 0; for (const d of R(enc.Differences)) { if (typeof d === 'number') c = d; else { const m = /^uni([0-9A-F]{4})$/.exec(d); if (m) diff.set(c, String.fromCharCode(parseInt(m[1], 16))); c++; } } }
+    return { byte: 1, testo: (c) => (tu && tu.get(c)) || diff.get(c) || String.fromCharCode(WINANSI[c] || c),
+      larghezza: (c) => (R(W[c - primo]) ?? 500) / 1000 };
+  }
+
+  // ---- contenuto delle pagine: matrici, stato del testo, segmenti ----
+  const per = (a, b) => [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3],
+    a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]];
+  const I = [1, 0, 0, 1, 0, 0];
+  const r1 = (v) => Math.round(v * 10) / 10;
+
+  async function segmenti(bytes) {
+    const doc = await apri(bytes), R = doc.risolvi, out = [];
+    const cat = doc.oggetti().find((o) => o && o.Type === 'Catalog');
+    const pagine = [];
+    const visita = (nodo, res, g = 0) => {
+      nodo = R(nodo); if (!nodo || g > 64) return;
+      const r = nodo.Resources ? R(nodo.Resources) : res;
+      if (nodo.Type === 'Page' || (!nodo.Kids && nodo.Contents)) pagine.push({ nodo, res: r || {} });
+      else for (const k of R(nodo.Kids) || []) visita(k, r, g + 1);
+    };
+    if (cat) visita(cat.Pages, {});
+    const fonts = new Map();
+    const fontDi = async (ref) => { const k = ref && 'r' in ref ? ref.r : ref; if (!fonts.has(k)) fonts.set(k, await font(doc, ref)); return fonts.get(k); };
+
+    for (const [p, { nodo, res }] of pagine.entries()) {
+      let ultimo = null;   // segmento in costruzione sulla pagina
+      const emetti = (x, y, xFine, f, t) => {
+        if (!t) return;
+        if (!t.trim()) { if (ultimo && !/\s$/.test(ultimo.t)) ultimo.t += ' '; return; }   // solo spazi: in coda al precedente (come segmenti_pdf)
+        const stessa = ultimo && Math.abs(ultimo.y - y) <= 0.5 * Math.max(ultimo.f, f, 1);
+        const scarto = stessa ? x - ultimo.xFine : 0;
+        if (stessa && scarto > -0.5 * f && scarto < 0.15 * f) { ultimo.t += t; ultimo.xFine = xFine; return; }   // glifi attaccati: stesso segmento
+        if (stessa && scarto >= 0.15 * f && !/\s$/.test(ultimo.t) && !/^\s/.test(t)) ultimo.t += ' ';               // staccati: spazio in coda
+        ultimo = { p, x: r1(x), y: r1(y), f: r1(f), t, xFine };
+        out.push(ultimo);
+      };
+      const esegui = async (dati, res, ctm0, g) => {
+        if (g > 8) return;
+        const lx = new Lessico(latin1(dati));
+        const pila = [];
+        let gs = { ctm: ctm0, font: null, corpo: 0, Tc: 0, Tw: 0, Th: 1, TL: 0 }, Tm = I, Tlm = I, args = [];
+        const mostra = (str) => {
+          const F = gs.font; if (!F) return;
+          let testo = '', inizio = per(Tm, gs.ctm);
+          for (let i = 0; i + F.byte <= str.length; i += F.byte) {
+            const c = codice(str.slice(i, i + F.byte));
+            testo += F.testo(c);
+            const tx = (F.larghezza(c) * gs.corpo + gs.Tc + (F.byte === 1 && c === 32 ? gs.Tw : 0)) * gs.Th;
+            Tm = per([1, 0, 0, 1, tx, 0], Tm);
+          }
+          const fine = per(Tm, gs.ctm), f = gs.corpo * Math.abs(inizio[3] || 1);
+          emetti(inizio[4], inizio[5], fine[4], f, testo.replace(/\n/g, ' '));
+        };
+        const td = (x, y) => { Tlm = per([1, 0, 0, 1, x, y], Tlm); Tm = Tlm; };
+        for (let v; (v = lx.valore()) !== undefined;) {
+          if (!v || !v.op) { args.push(v); continue; }
+          const a = args; args = [];
+          switch (v.op) {
+            case 'q': pila.push({ ...gs }); break;
+            case 'Q': if (pila.length) gs = pila.pop(); break;
+            case 'cm': if (a.length === 6) gs.ctm = per(a, gs.ctm); break;
+            case 'BT': Tm = Tlm = I; break;
+            case 'Tf': gs.font = await fontDi(((R(res.Font) || {})[a[0]])); gs.corpo = a[1] || 0; break;
+            case 'Tc': gs.Tc = a[0] || 0; break;
+            case 'Tw': gs.Tw = a[0] || 0; break;
+            case 'Tz': gs.Th = (a[0] ?? 100) / 100; break;
+            case 'TL': gs.TL = a[0] || 0; break;
+            case 'Td': td(a[0] || 0, a[1] || 0); break;
+            case 'TD': gs.TL = -(a[1] || 0); td(a[0] || 0, a[1] || 0); break;
+            case 'Tm': if (a.length === 6) { Tlm = Tm = a.slice(); } break;
+            case 'T*': td(0, -gs.TL); break;
+            case 'Tj': if (a[0] && a[0].s !== undefined) mostra(a[0].s); break;
+            case "'": td(0, -gs.TL); if (a[0] && a[0].s !== undefined) mostra(a[0].s); break;
+            case '"': gs.Tw = a[0] || 0; gs.Tc = a[1] || 0; td(0, -gs.TL); if (a[2] && a[2].s !== undefined) mostra(a[2].s); break;
+            case 'TJ': for (const e of Array.isArray(a[0]) ? a[0] : []) {
+              if (typeof e === 'number') Tm = per([1, 0, 0, 1, -e / 1000 * gs.corpo * gs.Th, 0], Tm); else if (e && e.s !== undefined) mostra(e.s);
+            } break;
+            case 'Do': {
+              const ref = (R(res.XObject) || {})[a[0]], xo = R(ref);
+              if (xo && xo.Subtype === 'Form') {
+                const salvato = { ...gs };
+                await esegui(await doc.flussoDi(ref), R(xo.Resources) || res, per(R(xo.Matrix) || I, gs.ctm), g + 1);
+                gs = salvato;
+              }
+              break;
+            }
+            case 'BI': { const fine = lx.s.indexOf('EI', lx.s.indexOf('ID', lx.pos)); lx.pos = fine < 0 ? lx.s.length : fine + 2; break; }
+            default: break;
+          }
+        }
+      };
+      const cont = R(nodo.Contents), parti = Array.isArray(cont) ? cont : [nodo.Contents];
+      const blocchi = [];
+      for (const c of parti) blocchi.push(await doc.flussoDi(c));
+      const tutto = new Uint8Array(blocchi.reduce((n, b) => n + b.length + 1, 0));
+      let o = 0; for (const b of blocchi) { tutto.set(b, o); o += b.length; tutto[o++] = 10; }
+      await esegui(tutto, res, I, 0);
+    }
+    return out.map(({ p, x, y, f, t }) => ({ p, x, y, f, t }));
+  }
+
+  LV.pdf = { segmenti, _apri: apri, _bytesDi: bytesDi };
+})(window.LV);
+
 /* === 50_ui_shell.js === */
 /* Shell: header, drawer, router su location.hash, toast, tema, schermata iniziale. */
 (function (LV) {
   'use strict';
   const esc = LV.esc;
   const ui = LV.ui = LV.ui || {};
-  ui.STATI_ORDINE = ['Da Avviare', 'Bozza', 'Startup', 'Analisi', 'In corso', 'In Verifica', 'Collaudo', 'Concluso', 'Rinominato'];
+  ui.STATI_ORDINE = ['Da Avviare', 'Bozza', 'Startup', 'Analisi', 'In corso', 'In Verifica', 'Collaudo da pianificare', 'In Collaudo', 'Collaudo', 'Concluso', 'Rinominato'];
   ui.rangoStato = (s) => { const i = ui.STATI_ORDINE.indexOf(s); return i < 0 ? ui.STATI_ORDINE.length : i; };
   ui.COLORI_STATO = { 'Da Avviare': '#64748b', Bozza: '#64748b', Startup: '#4338ca', 'In corso': '#1e40af', Analisi: '#1e40af',
-                      'In Verifica': '#c2410c', Collaudo: '#c2410c', Concluso: '#15803d', Rinominato: '#94a3b8' };
+                      'In Verifica': '#c2410c', 'Collaudo da pianificare': '#c2410c', 'In Collaudo': '#c2410c', Collaudo: '#c2410c', Concluso: '#15803d', Rinominato: '#94a3b8' };
   ui.badgeStato = (s) => `<span class="badge" style="color:${ui.COLORI_STATO[s] || '#64748b'}">${esc(s || '—')}</span>`;
   ui.fmtData = (iso) => { const d = LV.md.parseData(iso); return d ? `${d.slice(8)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '—'; };
   ui.rotte = ui.rotte || {};
@@ -3604,7 +4077,11 @@ window.LV = window.LV || {};
     const anni = LV.indice.anni || [];
     sel.hidden = !anni.length;
     sel.innerHTML = anni.map((a) => `<option value="${a}" ${a === ui.anno ? 'selected' : ''}>${a}</option>`).join('');
-    document.getElementById('radice').textContent = LV.radice ? LV.radice.nome : 'vault in memoria';
+    const radice = document.getElementById('radice');
+    radice.textContent = LV.radice ? LV.radice.nome : 'vault in memoria';
+    const aperta = `Cartella aperta: ${LV.vault.percorsoCartella() || radice.textContent}`;   // 2.4.2: percorso completo se leviathadm.html sta nel vault
+    radice.title = aperta;
+    document.getElementById('cambia-cartella').title = `${aperta}. Apri un altro vault (cambia cartella).`;
     try {
       const segs = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
       const fn = ui.rotte[segs[0]] || ui.rotte[''];
@@ -3990,7 +4467,7 @@ window.LV = window.LV || {};
       const doc = LV.res.parseResocontoDoc(res.rel, LV.indice.files[res.rel].text, 0);
       const bloccato = res.in_inviati || !doc.ha_sezioni;
       const presenti = [['.docx', res.ha_docx], ['.msg', res.ha_msg], ['.pdf', res.ha_pdf]].filter(([, ok]) => ok).map(([e]) => e).join(' · ');
-      const stato = res.in_inviati ? 'Inviato: sola lettura. Per correggerlo usa "Riporta in bozza" nella pagina del resoconto.' : (bloccato ? 'Ciclone sezioni standard: modificabile solo come nota grezza.' : 'Bozza: campi modificabili.');
+      const stato = res.in_inviati ? 'Inviato: sola lettura. Per correggerlo usa "Riporta in bozza" nella pagina del resoconto.' : (bloccato ? 'Estuario sezioni standard: modificabile solo come nota grezza.' : 'Bozza: campi modificabili.');
       h += `<p>${badgeRes(res)} <a href="#/resoconto/${encodeURIComponent(nid)}">${esc(res.stem)}</a> <span class="muted mono">${esc(presenti)}</span> ${bloccato ? '🔒' : '🔓'} <span class="muted">${stato}</span></p>`;
       if (m.fase.startsWith('Collaudo')) h += r.verbali.length ? `<p>${`<a href="#/verbale/${encodeURIComponent(MO.notaId(r.verbali.at(-1)))}">Verbale di Collaudo</a>`}</p>` : '<p class="muted">Verbale assente (nasce dalla convocazione di collaudo): <a href="#" class="convoca-collaudo-link">Convoca collaudo</a></p>';
       pannello.innerHTML = h + ui.derivatiHtml(res);
@@ -4152,6 +4629,7 @@ window.LV = window.LV || {};
       const p = LV.sk.partecipantiDaPresenze(presenze, team, { ...(r ? r.frontmatter : {}), ...doc.frontmatter }, info);
       adm = p.adm; sogei = p.sogei; renderPartecipanti();
       ui.toast(`Importati ${adm.length} ADM e ${sogei.length} SOGEI da ${csv.split('/').at(-1)}`, 'ok');
+      if (LV.presenze.avvisoBrevi(presenze)) ui.toast(LV.presenze.avvisoBrevi(presenze), 'avviso', true);
     };
     const btnCsv = form.querySelector('.importa-csv');
     if (btnCsv) btnCsv.onclick = () => ui.conBottone(btnCsv, importaCsv);
@@ -4326,12 +4804,13 @@ window.LV = window.LV || {};
       let verbale = null;
       if (etichetta === 'Collaudo' && r.verbali.length) { const vp = r.verbali.at(-1); verbale = LV.verb.parseVerbale(vp, LV.indice.files[vp].text, 0); }
       const dirRilascio = r.rel.split('/').slice(0, -1).join('/');
-      let presenze = null, csv = LV.presenze.trovaCsv(dirRilascio, dataIso);   // nuovo_resoconto.py: solo il CSV di QUESTA data
+      let presenze = null, brevi = '', csv = LV.presenze.trovaCsv(dirRilascio, dataIso);   // nuovo_resoconto.py: solo il CSV di QUESTA data
       if (csv) {
-        try { presenze = LV.presenze.parse(await LV.vault.leggiBinario(csv), csv.split('/').at(-1)); if (!presenze.adm.length && !presenze.sogei.length) presenze = null; }
+        try { presenze = LV.presenze.parse(await LV.vault.leggiBinario(csv), csv.split('/').at(-1)); brevi = LV.presenze.avvisoBrevi(presenze); if (!presenze.adm.length && !presenze.sogei.length) presenze = null; }
         catch (e) { ui.toast(`CSV presenze non leggibile (${e.message}): partecipanti dal team della scheda.`, 'avviso'); presenze = null; }
       }
       const avvisi = [];
+      if (brevi) avvisi.push(brevi);
       // nuovo_resoconto.crea_resoconto: proposta incollata → salvata in _fonti e usata; altrimenti quella trovata (se la casella è spuntata); mai per il collaudo
       const P = LV.proposta, faseTab = LV.sk.faseTabella(etichetta), usa = !usaBox.hidden && form.querySelector('[name="usa_proposta"]').checked;
       let proposta = null;
@@ -4436,7 +4915,7 @@ window.LV = window.LV || {};
       ui.esegui(async () => {
         const x = await LV.vault.generaMail(res, { allegati: scelti });
         ui.toastPercorso(x.msg);
-        return { avvisi: x.mancanti.length ? [`Ciclone email in Anagrafica, da aggiungere a mano in Outlook: ${x.mancanti.map(nomeMancante).join(', ')}`] : [] };
+        return { avvisi: x.mancanti.length ? [`Estuario email in Anagrafica, da aggiungere a mano in Outlook: ${x.mancanti.map(nomeMancante).join(', ')}`] : [] };
       }, 'Bozza mail .msg creata accanto al resoconto: aprila in Outlook e invia.', gm);
     };
     const md = q('.mail-definitiva');
@@ -4446,7 +4925,7 @@ window.LV = window.LV || {};
       ui.esegui(async () => {
       const x = await LV.vault.generaMailDefinitiva(res);
       ui.toastPercorso(x.msg);
-      return { avvisi: x.mancanti.length ? [`Ciclone email in Anagrafica, da aggiungere a mano in Outlook: ${x.mancanti.map(nomeMancante).join(', ')}`] : [] };
+      return { avvisi: x.mancanti.length ? [`Estuario email in Anagrafica, da aggiungere a mano in Outlook: ${x.mancanti.map(nomeMancante).join(', ')}`] : [] };
       }, 'Bozza della mail definitiva creata in inviati/.', md);
     };
   };
@@ -4459,7 +4938,7 @@ window.LV = window.LV || {};
     d.innerHTML = `<form method="dialog"><h3>Genera mail</h3>
       <p><b>Destinatari</b> <span class="muted">(partecipanti del resoconto e team della scheda; si correggono in Outlook)</span></p>
       <p class="mono">${dest.a.map(esc).join(', ') || '<i class="muted">nessun indirizzo risolto</i>'}</p>
-      ${dest.mancanti.length ? `<p class="errore">Ciclone email in Anagrafica: ${esc(dest.mancanti.map(nomeMancante).join(', '))}</p>` : ''}
+      ${dest.mancanti.length ? `<p class="errore">Estuario email in Anagrafica: ${esc(dest.mancanti.map(nomeMancante).join(', '))}</p>` : ''}
       <p><b>Allegati</b>: il .docx del resoconto${pdf.length ? ' e i PDF spuntati. Per il collaudo telematico allega il documento di analisi con i suoi allegati.' : '. Nessun PDF nella cartella del rilascio.'}</p>
       ${pdf.map((k) => `<label class="riga"><input type="checkbox" name="pdf" value="${esc(k)}"> <span class="mono">${esc(k.split('/').at(-1))}</span></label>`).join('')}
       ${res.ha_msg ? '<p class="muted">Esiste già un .msg: "Genera" lo sovrascrive.</p>' : ''}
@@ -4586,18 +5065,29 @@ window.LV = window.LV || {};
       ${startup ? `<p class="muted">Date alternative (facoltative)</p><div class="griglia-form">${[1, 2, 3].map((i) => `${ui.campoData(`alt_data_${i}`, `Alternativa ${i} (AAAA-MM-GG)`, '', { weekend: true })}<label class="campo"><span class="muted">Ora</span><input name="alt_ora_${i}" placeholder="HH:MM"></label>`).join('')}</div>`
         : `${pre.trovato ? '' : '<p class="avviso">Piano di Test.md non trovato: compila documento e verifiche a mano.</p>'}
       <label class="campo"><span class="muted">PDF del piano di test (allegato)</span><select name="pdf"><option value="">—</option>${pre.pdf.map((k) => `<option value="${esc(k)}" ${pre.pdf.length === 1 ? 'selected' : ''}>${esc(k.slice(dir.length + 1))}</option>`).join('')}</select></label>
+      <p class="riga"><button type="button" class="estrai-pdf" title="Legge dal PDF scelto il codice del documento di analisi e i casi di test del Piano di Test">Estrai dal PDF</button></p>
       <label class="campo"><span class="muted">Documento di analisi</span><input name="documento" value="${esc(pre.documento)}"></label>
       <label class="campo"><span class="muted">Casi di test (uno per riga)</span><textarea name="verifiche" rows="8">${esc(pre.verifiche.join('\n'))}</textarea></label>`}
       <p class="muted">Genera una bozza .eml da aprire in Outlook e inviare a mano; se esiste già viene sostituita, il Verbale non viene mai sovrascritto. Nessuna mail viene inviata dall'app.</p>
       <div class="esiti"></div>
-      <p class="riga"><button type="button" class="primario genera">Genera</button><button type="button" class="chiudi">Chiudi</button></p></form>`;
+      <p class="riga"><button type="button" class="primario genera">Genera</button>${startup ? '' : '<button type="button" class="genera-ics" title="Come Genera, e in più un file .ics con lo stesso testo e il PDF dentro l\'invito (da aprire in Outlook classico)">Genera + invito .ics</button>'}<button type="button" class="chiudi">Chiudi</button></p></form>`;
     document.body.appendChild(d);
     const form = d.querySelector('form');
     ui.collegaCampi(form);
     const v = (n) => (form.querySelector(`[name=${n}]`).value || '').trim();
     let generato = false;
     const esiti = form.querySelector('.esiti'), btn = form.querySelector('.genera');
-    btn.onclick = () => ui.conBottone(btn, async () => {
+    const estrai = form.querySelector('.estrai-pdf');
+    if (estrai) estrai.onclick = () => ui.conBottone(estrai, async () => {   // Estrai dal PDF (2.6.0): stessa estrazione della Python
+      const rel = v('pdf');
+      if (!rel) return ui.toast('Scegli prima il PDF del piano di test.', 'avviso');
+      const r = await C.estraiDaPdf(await LV.vault.leggiBinario(rel));
+      if (r.documento) form.querySelector('[name=documento]').value = r.documento;
+      if (r.verifiche.length) form.querySelector('[name=verifiche]').value = r.verifiche.join('\n');
+      const [msg, tipo] = C.esitoEstrazione(r);
+      ui.toast(msg, tipo);
+    });
+    const genera = (bottone, conIcs) => ui.conBottone(bottone, async () => {
       const dataIso = LV.md.parseData(v('data'));
       if (!dataIso) return ui.toast('Data non valida: usa AAAA-MM-GG.', 'avviso');
       const ora = v('ora'), motivo = C.validaOra(ora);
@@ -4614,6 +5104,7 @@ window.LV = window.LV || {};
         o.pdfRel = v('pdf'); o.documento = v('documento'); o.verifiche = C.pulisciVerifiche(v('verifiche'));
         if (!o.pdfRel || !o.documento) return ui.toast('PDF e documento di analisi sono obbligatori.', 'avviso');
         if (!o.verifiche.length) return ui.toast('Almeno un caso di test.', 'avviso');
+        o.ics = conIcs;
       }
       let out;
       try { out = await LV.vault.generaConvocazione(o); }
@@ -4622,6 +5113,7 @@ window.LV = window.LV || {};
       const win = out.eml.replace(/\//g, '\\');
       const righe = [`<p>Bozza: <span class="mono">${esc(win)}</span> <button type="button" class="copia-percorso">Copia percorso</button></p>`,
         `<p>A: <span class="mono">${esc(out.a) || '<i class="muted">nessuno</i>'}</span> · Cc: <span class="mono">${esc(out.cc.join(', ')) || '<i class="muted">nessuno</i>'}</span></p>`];
+      if (out.ics) righe.push(`<p>Invito .ics (PDF incorporato): <span class="mono">${esc(out.ics.replace(/\//g, '\\'))}</span> — si apre con Outlook classico; il nuovo Outlook non apre i .ics</p>`);
       if (!out.a) righe.push('<p class="avviso">Destinatario A non risolto: completalo in Outlook</p>');
       if (out.mancanti.length) righe.push(`<p class="avviso">Email mancanti in Anagrafica: ${esc(out.mancanti.join(', '))}</p>`);
       if (out.bozzaEliminata) righe.push(`<p>Bozza precedente eliminata: <span class="mono">${esc(out.bozzaEliminata.split('/').at(-1))}</span></p>`);
@@ -4632,6 +5124,9 @@ window.LV = window.LV || {};
         .then(() => ui.toast('Percorso copiato: incollalo in Esplora file dentro la cartella del vault.'))
         .catch(() => ui.toast('Copia negli appunti non riuscita: segna il percorso a mano.', 'avviso'));
     });
+    btn.onclick = () => genera(btn, false);
+    const btnIcs = form.querySelector('.genera-ics');
+    if (btnIcs) btnIcs.onclick = () => genera(btnIcs, true);
     form.querySelector('.chiudi').onclick = () => d.close();
     d.addEventListener('close', () => { d.remove(); if (generato) ui.naviga(); fine(); });
     d.showModal();
@@ -4843,7 +5338,7 @@ window.LV = window.LV || {};
     if (dati.registro && !registri.includes(dati.registro)) registri.unshift(dati.registro);
     const sel = dati.registro || registri[0];
     d.innerHTML = `<form class="protocollo" onsubmit="return false"><h3>Protocollata — ${esc(it.codice)} · ${esc(it.label)}</h3>
-      <p class="muted">Dati facoltativi: con il numero vengono scritti nel file .pdf.txt accanto al PDF della lettera, nel frontmatter della scheda e nella tabella Allegati protocolli. Ciclone numero resta il solo flag.</p>
+      <p class="muted">Dati facoltativi: con il numero vengono scritti nel file .pdf.txt accanto al PDF della lettera, nel frontmatter della scheda e nella tabella Allegati protocolli. Estuario numero resta il solo flag.</p>
       ${dati.numero ? `<p class="muted">Precompilato da ${esc(it.pdf_txt.split('/').at(-1))}</p>` : ''}
       <div class="griglia-form">
         <label class="campo"><span class="muted">Numero di protocollo</span><input name="numero" value="${esc(dati.numero || '')}" placeholder="es. 1154"></label>
@@ -5053,7 +5548,7 @@ window.LV = window.LV || {};
 })(window.LV);
 
 /* === manuale === */
-LV.manuale = "# Manuale di LeviathADM\n\nLeviathADM è il cruscotto del Piano Operativo (PO): legge e scrive direttamente i file markdown del vault Obsidian (\"PO 2026/\", \"Anagrafica/\") e non ha un database. Esiste in due versioni con le stesse regole:\n\n| Versione | Come si avvia | Quando usarla |\n|---|---|---|\n| **Python** (dashboard locale) | `leviathadm.cmd` nella radice del vault, poi `http://127.0.0.1:8080` | PC con Python: tutte le funzioni, comprese le azioni che lanciano gli script (convocazioni, sync, Word, Outlook) |\n| **Web** (`leviathadm.html`) | doppio clic sul file in Edge o Chrome, poi \"Apri cartella\" | PC senza Python: lettura e scrittura del vault nel browser, nessuna installazione |\n\nQuesto manuale è lo stesso nelle due versioni: le differenze sono indicate dove servono e riassunte in fondo.\n\n**Regola che vale sempre:** l'applicazione **non invia mai una mail**. Produce solo bozze (`.msg` per i resoconti, `.eml` per le convocazioni) che si aprono in Outlook e si inviano a mano.\n\n---\n\n## Avvio\n\n**Versione Python.** `leviathadm.cmd` crea l'ambiente virtuale `.venv/` al primo avvio, installa i requisiti, verifica pacchetti, Outlook, Word, pandoc, ruolo del PC e porta, poi apre il server su `http://127.0.0.1:8080`. Opzioni: `--check` (solo verifiche), `--porta N` (altra porta). L'app va avviata da una console propria e fermata con Ctrl+C. Nel pack demo `leviathadm.cmd` usa il Python embedded della cartella `python/`.\n\n**Versione Web.** Aprire `leviathadm.html`, premere **Apri cartella…** e scegliere la cartella del vault (quella che contiene `PO 2026/` e `Anagrafica/`; dal 2.0.2 il selettore parte dal Desktop, ma non può proporre da solo la cartella in cui sta `leviathadm.html`: il browser non la conosce). Il browser chiede il permesso a ogni apertura e non memorizza nulla della cartella scelta. Serve Edge o Chrome (File System Access); se una policy aziendale blocca l'accesso ai file compare un avviso nella schermata iniziale. Il pulsante **⟳** nell'header rilegge tutti i file dal disco; il pulsante **📁** accanto (dal 2.2.0) apre un altro vault senza ricaricare la pagina (stesso selettore, dal Desktop) e diventa la cartella ricordata. Dal 1.5.0 la web ricorda l'ultima cartella aperta da quella copia dell'app (handle in IndexedDB, chiave = percorso del file): alla prossima apertura basta «Riapri», il browser richiede solo il permesso; «dimentica» cancella il ricordo (consigliato su PC condivisi: altri file HTML aperti nello stesso browser potrebbero leggere l'handle, ma per usarlo dovrebbero ottenere di nuovo il permesso da te).\n\n**Header e menu.** Il menu laterale (☰) elenca le viste; il selettore del **piano** (anno) nell'header sceglie la cartella `PO <anno>/` quando il vault ne contiene più di una; **◐** cambia tema chiaro/scuro. Nella versione Python c'è anche la **ricerca globale** (Ctrl+K) su codici, titoli e testi delle note.\n\n---\n\n## Rilasci\n\nLa vista iniziale elenca i punti di piano del piano selezionato: codice, descrizione, stato, PM, RA, RP, collaudo previsto / effettivo, rilascio previsto / effettivo. Le intestazioni ordinano la tabella (per data dove la colonna è una data); i filtri in alto restringono per stato o testo.\n\nGli **stati** del ciclo di vita, in ordine: Da Avviare, Bozza, Startup, Analisi, In corso, In Verifica, Collaudo, Concluso. Lo stato aggiuntivo **Rinominato** segnala una scheda storica rinumerata o confluita in un altro codice (campo `codice_rilascio_successivo`).\n\n### Dettaglio del rilascio\n\nUn clic sulla riga apre la scheda `ADMxxx-xx-xX.md`:\n\n- **Metadati e team**: codici e descrizioni di progetto, sottoprogetto e rilascio; PM, RA, RP, referente business e struttura, referente SOGEI; vincoli normativi; date; protocolli.\n- **Ciclo di vita**: lo stepper delle riunioni (Startup → Prima Analisi → SAL → Collaudo) con, per ogni fase, il resoconto collegato. Lo step **+** crea un nuovo resoconto (vedi \"Resoconti\").\n- **Riunioni, Azioni aperte, Decisioni chiave, Prossima riunione**: le sezioni della scheda. Le azioni con una scadenza (`— scadenza: GG/MM/AAAA`) compaiono anche in Scadenze.\n- **Allegati protocolli**: la tabella dei documenti protocollati (analisi, approvazione, disponibilità a collaudo, collaudo, estensione).\n- **Variazioni di date ed effort** (dal 2.1.0): il registro `## Variazioni` della scheda (data, fase, tipo, da, a, motivo, fonte) e il pulsante **Registra variazione**: scegli la fase (Analisi, Collaudo, Rilascio) e il tipo (Date o Effort), il campo \"Da\" è precompilato con la data prevista attuale della fase, \"A\" è il nuovo valore, la fonte propone l'ultimo resoconto. Per le date la scheda aggiorna anche la data prevista della fase (il valore precedente resta nel registro); `Rilasci.md` mostra l'ultima variazione di date nella colonna \"Var. date\" quando la nota manuale è vuota. I flag VARIAZIONE DATE/EFFORT del resoconto restano a cura del PM (valgono per la singola riunione).\n- **Modifica scheda**: modulo con i campi del frontmatter (anagrafica, team, date e i cinque **protocolli**: analisi, approvazione analisi, disponibilità a collaudo, collaudo, estensione esercizio — numero e data del protocollo ADM, `DA COMPLETARE` finché manca il numero; il riferimento SOGEI non è un protocollo ADM). Si salvano **solo le chiavi cambiate**; le date si normalizzano in ISO; `DA COMPLETARE` è ammesso dove un dato non è ancora noto. La tabella \"Allegati protocolli\" si compila in Obsidian.\n- **Carica fonti** (entrambe le versioni): trascritti, CSV presenze e PDF di una riunione in `_fonti/` (vedi \"Carica fonti\" sotto Resoconti).\n- **Convoca startup / Convoca collaudo** (entrambe le versioni): bozza `.eml` con invito calendario (vedi \"Convocazioni\" sotto Resoconti).\n- **Lettere di fine collaudo** (entrambe le versioni): i `.docx` di Trasmissione copia verbale e Richiesta estensione in esercizio compilati dai template (vedi \"Lettere di fine collaudo\" sotto Resoconti).\n- **Azioni** (solo Python): Convocazione startup, Convocazione collaudo, Genera mail resoconto, Prepara cartella firma. Lanciano gli script del vault in un sottoprocesso; l'output compare nel pannello.\n\n### Stato del rilascio\n\nLo stato non va più tenuto a mano: ogni volta che l'app scrive una milestone nella scheda (riga Riunioni di un nuovo resoconto, trascritto caricato, ✅ di invio, data di collaudo effettiva, lettere in firma o protocollate, protocolli salvati da Modifica scheda) lo stato **avanza da solo** allo stato suggerito dai fatti registrati, sempre e solo in avanti: Da Avviare → Bozza → Startup → Analisi → In corso → In Verifica → Collaudo → Concluso. La regola è in `SCHEMA.md` (\"Avanzamento automatico dello stato\"); il sync del master e il daily check la applicano in blocco a tutte le schede, così valgono anche le modifiche fatte in Obsidian.\n\nNel dettaglio rilascio, accanto allo stato, compare `→ <suggerito>` e il pulsante **Avanza stato** quando il suggerito supera lo stato scritto. Per bloccare l'automatismo su una scheda, in Modifica scheda spunta **Stato manuale**: resta il solo badge. Uno stato scelto a mano in Modifica scheda non viene riavanzato in quello stesso salvataggio; `Rinominato` non si tocca mai.\n\n### Nuovo punto di piano\n\nDal menu **Nuovo punto di piano**: codice rilascio, sottoprogetto, descrizioni, ruoli, date. Crea la cartella `PO <anno>/<codice>/` e la scheda nello stesso formato di quelle generate dall'Excel PO. Il codice deve avere la forma `ADMxxx-xx-xX` e non esistere già. I campi persona suggeriscono i nomi dell'Anagrafica e con l'icona a destra creano al volo una nuova persona.\n\n---\n\n## Resoconti\n\nOgni riunione produce un resoconto `ADMxxx-xx-xX - AAAAMMGG Resoconto <Tipo>.md` nella cartella del rilascio (la **bozza**); dopo l'invio i file passano in `inviati/`.\n\n### Nuovo resoconto\n\nDallo step **+** del ciclo di vita (o dal pulsante \"Nuovo resoconto\" nella versione Python): si sceglie la fase (uguale o successiva all'ultima già fatta, o un testo libero) e la data. Viene generato lo **scheletro** con le sezioni fisse già compilate dalla scheda e dall'Anagrafica: tabelle RIUNIONE / RESOCONTO / OBIETTIVO, LISTA PARTECIPANTI, formula dell'OBIETTIVO DELLA RIUNIONE; nella scheda viene aggiunta la riga in `## Riunioni` con ❌ (non inviato). Restano da scrivere **ARGOMENTI TRATTATI** e **AZIONI CONCORDATE** (per il collaudo: ESITO, con i casi di test presi dal Verbale).\n\nSe nella cartella del rilascio c'è il **CSV presenze di Teams** con la data della riunione (caricato con \"Carica fonti\"), la LISTA PARTECIPANTI nasce dai presenti veri (ruoli PM/RA/RP/RB riconosciuti dal team della scheda, referente SOGEI per primo) e i presenti nuovi ricevono una scheda in Anagrafica; altrimenti dal team della scheda, con la nota \"[lista incompleta — integrare con report presenze Teams]\". Nell'editor il pulsante **Importa CSV presenze** sostituisce le liste ADM e SOGEI con quelle del CSV della data del resoconto.\n\n### Resoconto con Copilot 365 (dalla 2.0)\n\nDove c'è Copilot 365 e non Claude Code, la prima stesura di ARGOMENTI TRATTATI e AZIONI CONCORDATE la scrive un **agente Copilot** (istruzioni in `Template/copilot/Istruzioni agente Resoconti.md`: conoscenza = cartella `Desktop/PO VAULT` del OneDrive del PM, strumenti = flussi \"Leggi file vault\" e \"Salva proposta Copilot\"; installazione in `Template/copilot/Guida installazione agente.md`). L'agente legge il trascritto Teams e salva `Proposta Copilot.md` in `_fonti/AAAAMMGG <Fase>/` del rilascio (frontmatter con codice, data e fase; sezioni PARTECIPANTI, ARGOMENTI TRATTATI, AZIONI CONCORDATE, NOTE PER IL PM). Dopo il sync la proposta è nel vault locale.\n\nL'agente legge e scrive nella **copia del vault su OneDrive** (cartella `Desktop/PO VAULT`), non nel vault git: dopo che ha salvato la proposta, portala nel vault con \"Carica fonti\" (il file viene riconosciuto come proposta) oppure copiandola a mano in `_fonti/AAAAMMGG <Fase>/`; allo stesso modo il trascritto deve essere presente nella copia OneDrive prima di chiedere la proposta.\n\nNel modulo **Nuova riunione**, se per data e fase scelte c'è una proposta, compare la casella \"Importa da Copilot (generata il …)\": lo scheletro nasce con argomenti e azioni già compilati (i partecipanti della proposta contano solo senza CSV presenze, con la nota di lista incompleta) e le NOTE PER IL PM arrivano come avvisi, mai nel resoconto. Ciclone agente: **Copia prompt per Copilot** mette negli appunti (e mostra) il prompt di `Template/copilot/Prompt resoconto.txt` con codice, fase, data e il percorso del trascritto; la risposta si incolla nel campo \"Proposta\": viene salvata in `_fonti/` con il frontmatter generato e usata subito. Nell'**editor** il pulsante \"Importa da Copilot\" sostituisce le due sezioni, dopo conferma, con la proposta della stessa data e fase. Una proposta di un'altra riunione (frontmatter discordante) è ignorata con avviso; per il **collaudo** la proposta non si usa mai (struttura fissa). \"Carica fonti\" riconosce il file (`tipo: proposta_copilot`) e lo salva senza trattarlo come trascritto. Il resoconto resta l'unico documento ufficiale: si rilegge e si corregge come sempre.\n\n### Carica fonti\n\nDal dettaglio del rilascio (o dal modulo Nuova riunione, \"Carica fonti prima\"): data, fase e uno o più file — trascritti `.docx`/`.md`/`.vtt`, il CSV presenze scaricato da Teams (col suo nome originale: contiene la data), PDF. I file vanno in `_fonti/AAAAMMGG <Fase>/` del rilascio; i `.docx` e i `.vtt` vengono convertiti in `.md` (nella versione Python con pandoc, nella Web con il lettore Word dell'app: stesso testo, senza pandoc); il CSV aggiorna l'Anagrafica (schede nuove, email mancanti); il primo trascritto entra nella riga `## Riunioni` se la colonna è vuota. Per ogni file compare l'esito: salvato, identico (già presente uguale), conflitto (esiste con contenuto diverso: \"Sovrascrivi\" per forzare), rifiutato (estensione non ammessa o oltre 200 MB). Se il resoconto di quella riunione esiste già in bozza, un link apre l'editor con le presenze importate (da salvare).\n\n### Editor a sezioni\n\nIl resoconto si modifica sezione per sezione: partecipanti (selettore con i nomi dell'Anagrafica), argomenti, azioni (una per riga, con responsabile e data), esito del collaudo. Si riscrivono **solo le sezioni cambiate**; `data_riunione`, `approvato_da` e `data_approvazione` restano allineati tra frontmatter e tabelle. Sotto lo stepper del ciclo di vita compare il resoconto della fase scelta: editor inline se è una bozza, sola lettura con il lucchetto se è già inviato.\n\n### Dal markdown al Word\n\n- **Rigenera .docx** produce il documento Word ufficiale dal `.md` con il template giusto (startup/analisi/SAL, collaudo con firme o con approvazione telematica) e imposta DATA COMPILAZIONE a oggi, nel `.md` e nel Word. Il `.msg` precedente, ormai superato, viene eliminato. Funziona in entrambe le versioni: nel browser il Word nasce dallo stesso template, letto dalla cartella `Template/` del vault, e viene scritto accanto al `.md`.\n- **Genera mail** crea la bozza `.msg` con il Word allegato: oggetto, testo dal template di mail (variante telematica per i collaudi con approvazione telematica), destinatari dai partecipanti del resoconto e dal team della scheda (email dall'Anagrafica; chi non ha l'email viene elencato, da aggiungere a mano in Outlook). Nella finestra scegli i PDF della cartella del rilascio da allegare (per il collaudo telematico il documento di analisi con i suoi allegati). Nella versione Python la bozza la compone Outlook stesso, con la firma istituzionale; nel browser il `.msg` è scritto dall'app e porta la firma testuale del template: per quella di Outlook usa Inserisci → Firma prima di inviare. Il `.msg` si apre con doppio clic (versione Python: pulsanti **Apri in Outlook** e **Apri cartella**; Web: **Copia percorso** nell'esito).\n- Se modifichi il `.md` dopo aver generato Word e mail, Bozze da inviare segnala ⚠️ \"docx superato\": rigenera il Word e poi la mail. Anche il sync (versione Python) rigenera i Word superati.\n\n### Invio e approvazione tacita\n\n1. Quando la mail è stata inviata davvero, **Segna inviato** (vista \"Bozze da inviare\"): i file passano in `inviati/`, `inviato: true`, `data_scadenza_approvazione` = +5 giorni lavorativi, ✅ nella scheda.\n2. Alla scadenza senza osservazioni il resoconto è approvato tacitamente: **Chiudi approvazione** registra `data_approvazione`; PDF e mail definitiva li completa il sync del master.\n3. **Mail definitiva** (quando il PDF esiste): bozza `.msg` con il template \"versione definitiva\" e il PDF allegato; poi **Segna definitivo inviato** chiude il ciclo (`definitivo_inviato: true`).\n\n### Riporta in bozza\n\nPer rettificare un resoconto già inviato: **Riporta in bozza** riporta `.md` e `.docx` nella cartella del rilascio, elimina il `.msg` obsoleto, azzera `inviato` e la scadenza, rimette ❌ nella scheda. Si corregge, si rigenera il `.docx` e al prossimo invio si segna di nuovo inviato.\n\n### Convocazioni\n\n**Convoca startup** e **Convoca collaudo** (dal dettaglio rilascio; nella versione Python nella card Azioni) producono `ADMxxx-xx-xX - AAAAMMGG Convocazione Startup.eml` / `… Convocazione Collaudo.eml` nella cartella del rilascio: la `.eml` **è essa stessa l'invito** (invito calendario incorporato), basta aprirla in Outlook e premere Invia. Destinatari dai ruoli della scheda (A = RA, in copia RP, RB e SOGEI; per la startup anche il referente SOGEI del frontmatter); chi non ha l'email in Anagrafica è segnalato nell'esito e va aggiunto in Outlook. Data proposta: startup 7 giorni lavorativi dopo oggi; collaudo dalla disponibilità a collaudo + 20 giorni, 15 (o 10) giorni prima, mai nel weekend (campo vuoto con avviso se la disponibilità è `DA COMPLETARE`). Ora `HH:MM`, mai tra le 12:30 e le 14:00; conferma se la data cade di sabato o domenica. Startup: fino a tre date alternative nel corpo. Collaudo: PDF del piano di test (fra quelli del rilascio e di `_fonti/`), documento di analisi e casi di test, precompilati dal `… Piano di Test.md` del rilascio se c'è; crea anche il **Verbale di Collaudo** (mai sovrascritto). Il mittente (organizzatore dell'invito) è il PM della dashboard `PO 2026.md`, modificabile nella finestra.\n\n**Cambio di data del collaudo:** una nuova convocazione con un'altra data elimina la bozza `.eml` precedente non ancora segnata inviata e rinomina il Verbale alla nuova data conservando le spunte (anche quelle fatte in Obsidian), purché il collaudo non risulti già svolto (esito complessivo compilato, data del Verbale già passata o `data_collaudo_effettiva` nella scheda): in quel caso il vecchio Verbale resta e se ne crea uno nuovo.\n\n### Verbale di Collaudo\n\nLa convocazione del collaudo crea `ADMxxx-xx-xX - AAAAMMGG Verbale di Collaudo.md` con l'elenco delle verifiche. L'editor del Verbale (dal dettaglio rilascio) permette di segnare ogni verifica come superata o non superata, con data, tester e note, e l'esito complessivo (positivo, con riserva, negativo): riepilogo e dettaglio restano allineati. Il resoconto di collaudo prende da qui i casi di test e l'esito.\n\n### Lettere di fine collaudo\n\nDal dettaglio del rilascio (nella versione Python nella card Azioni), **Lettere di fine collaudo** compila i template Word `Template - ADMXXX-XX-XX Trasmissione copia verbale di collaudo.docx` e `… Richiesta estensione in esercizio.docx` e scrive i `.docx` nella cartella del rilascio (`ADMxxx-xx-xX Trasmissione copia verbale di collaudo.docx`, `ADMxxx-xx-xX - Richiesta estensione in esercizio.docx`), gli stessi nomi che Da firmare cerca. La finestra propone, modificabili: la tabella del Piano Operativo dalla scheda; i rappresentanti ADM e SOGEI dal resoconto di collaudo (altrimenti dal CSV presenze del collaudo, altrimenti dal team della scheda), un nome per riga in forma Cognome Nome (i cognomi composti con particella — De Luca, Lo Presti, Della Valle — vengono riconosciuti; per gli altri scrivi `Cognome | Nome`); l'esito dal Verbale (POSITIVO · con riserva · NEGATIVO: con NEGATIVO la Richiesta estensione parte deselezionata); per la Richiesta estensione la Direzione e l'Ufficio del referente business, ricavati dall'Anagrafica (Direzione dal nodo Strutture, Ufficio come \"Ufficio\" + denominazione dell'organigramma in iniziali maiuscole) e l'Area di Staff. **Rileggi sempre l'intestazione in Word prima della firma**: la denominazione dell'ufficio è una convenzione, non un dato. Solo i segnaposto vengono sostituiti: tab, rientri e firma del Dirigente restano quelli del template; la riga `Prot.:` la compila la protocollazione.\n\nUna lettera già presente non viene toccata (\"esistente, non sovrascritta\"); con **Sovrascrivi** viene riscritta e la cartella `da mandare in firma/<Lettera>/` viene svuotata, così il sync del PC master rifà i PDF dalla lettera nuova (li rifà solo se la cartella è vuota). I PDF per Arcipelago e la cartella restano al sync del master (Word). Ciclone `data_collaudo_effettiva` le lettere si creano comunque, ma compaiono in Da firmare solo quando il collaudo è registrato come svolto.\n\n---\n\n## Cruscotto\n\nCinque viste, le stesse delle pagine generate in Obsidian, calcolate al volo dai file del vault.\n\n### Scadenze\n\nQuattro sezioni: **Tassative** (convocazione del collaudo entro 20 giorni dalla disponibilità a collaudo: obbligo normativo, con nota \"provvisoria\" finché il protocollo ADM non è noto), **Scadute**, **Questa settimana**, **Prossime**. Vi compaiono le milestone delle schede (fine analisi, collaudo previsto, rilascio previsto), le azioni aperte con data e le scadenze di approvazione tacita dei resoconti inviati.\n\n### Bozze da inviare\n\n- **Approvazioni tacite scadute**: resoconti inviati oltre la scadenza senza approvazione → Chiudi approvazione.\n- **Bozze iniziali**: resoconti pronti nella cartella del rilascio, con lo stato di `.docx` e `.msg` → Segna inviato (chiede conferma se manca il `.msg` e ricorda la scadenza +5 giorni lavorativi).\n- **Convocazioni da inviare**: le `.eml` di startup e collaudo → Segna inviata (sposta in `inviati/`).\n- **Definitivi**: resoconti approvati di cui manca l'invio della versione definitiva → Segna definitivo inviato.\n\nUn resoconto di collaudo precompilato prima della riunione **non** compare tra le bozze finché la scheda non ha `data_collaudo_effettiva` (vedi \"Da collaudare\").\n\n### Da collaudare\n\nPunti di piano con disponibilità a collaudo ricevuta e collaudo non ancora svolto. Il campo **Data collaudo effettiva** registra la riunione avvenuta (mai una data futura; conferma richiesta se cade di sabato o domenica) e fa rientrare il resoconto di collaudo nel flusso delle bozze.\n\n### Da firmare\n\nLettere di fine collaudo (Trasmissione copia verbale · Richiesta estensione in esercizio) presenti nella cartella del rilascio: **da mandare in firma** e **in attesa di protocollazione**. I pulsanti registrano i passaggi (`in_firma`, `protocollata`); nella versione Python \"Prepara cartella firma\" produce la cartella con i PDF (il sync del master lo fa da solo); nella Web i `.docx` delle lettere si creano con \"Lettere di fine collaudo\" nel dettaglio rilascio.\n\n**Protocollata (dal 2.2.0)** apre una finestra con i dati di protocollazione, tutti facoltativi: numero, data (calendario) e registro (Registro Contratto Sogei o Registro Ufficiale, testo libero ammesso; direzione sempre \"uscita\"). Con il numero compilato l'app scrive tre cose: il file `<lettera>.pdf.txt` accanto al PDF in `da mandare in firma/<Lettera>/` (la convenzione del vault per ogni documento protocollato: numero, data `GG/MM/AAAA`, `(U) REGISTRO …`), il campo `protocollo_collaudo` o `protocollo_estensione_esercizio` della scheda nel formato `1154 del 15/10/2026 (Registro Contratto Sogei — Protocollo in Uscita; trasmissione copia verbale di collaudo)` e la riga `Collaudo` o `Estensione esercizio` di `## Allegati protocolli` (Documento = PDF della lettera, Prot. ADM n., Data, Registro); poi il flag `protocollata` e l'avanzamento di stato (Richiesta estensione protocollata → Concluso). Ciclone numero resta il solo flag, come prima. Se il `.pdf.txt` esiste già (scritto a mano), la finestra parte precompilata. Chi lavora da Obsidian può continuare a scrivere il `.pdf.txt` a mano: il sync del PC master, trovando un `.pdf.txt` valido accanto al PDF di una lettera ancora in attesa, riporta da solo i dati nella scheda e la segna protocollata.\n\n### Stato invii\n\nMatrice punti di piano × fase: per ogni resoconto **P** = provvisorio inviato, **D** = definitivo inviato, con il link al file. Sola lettura: gli stati si cambiano da \"Bozze da inviare\".\n\n---\n\n## Anagrafica\n\nElenco delle persone del vault (`Anagrafica/<Cognome Nome>.md`) con filtro per nome, organizzazione, direzione e ufficio. **Nuova persona** crea la scheda con organizzazione, direzione, ufficio, email e ruolo tipico; la stessa cosa si può fare al volo dai campi persona di Modifica scheda, Nuovo punto di piano e del selettore dei partecipanti. I nodi delle strutture (direzioni, uffici) stanno in `Anagrafica/Strutture/`.\n\n---\n\n## Azioni e Sync (versione Python)\n\nLa pagina **Azioni** raccoglie le operazioni che lanciano gli script del vault: daily check, rigenerazione delle pagine, schede dall'Excel PO, strutture, refresh Anagrafica, audit degli invii, organizzazione delle cartelle Outlook. Ogni pulsante è disabilitato, con il motivo, quando manca un prerequisito (Outlook, Word, pandoc) o quando l'azione è riservata al PC **master**.\n\nIl pulsante **Sync** esegue `scripts/sync.py`: allinea il vault con git, genera i `.msg` mancanti, ricostruisce la cartella locale `Bozze da inviare/`, archivia gli inviati e, sul master, chiude le approvazioni tacite e rigenera i `.docx` superati. **Durante un'azione ogni scrittura dell'app è sospesa** (banner in alto), così nessun file si sposta mentre git lavora. **Log azioni** mostra la cronologia delle esecuzioni.\n\n**Vault senza git.** La versione web e il pack dimostrativo sono strumenti autonomi sul PC di utilizzo: non scrivono mai su git. Se il vault non è un repository git, il sync salta pull e push e fa solo il ricalcolo locale (pagine, Bozze da inviare, archiviazione, `.msg` mancanti con Outlook, PDF con Word).\n\n**Ruoli dei PC.** `scripts/machines.json` assegna a ogni hostname il ruolo master o slave: il master è l'unico che esegue l'automazione mutante; gli slave leggono, scrivono e sincronizzano. **Riavvia backend** (nel menu) riavvia il server in una nuova console.\n\n---\n\n## Aggiornamenti (dalla 2.3.0)\n\nVoce **Aggiornamenti** del menu di entrambe le versioni. Dalla 2.4.0 il controllo è anche **automatico**: al primo avvio della giornata (dalla 2.4.1 una sola lettura al giorno: l'esito resta in `.aggiornamenti/controllo.json` per la Python e nel browser per la Web, e nello stesso giorno si riusa) viene letta l'ultima release e, se è più recente, compare un avviso — badge verde `⬆ X.Y.Z disponibile` nell'header della Web, banner verde sopra le pagine nella Python — con il link alla pagina Aggiornamenti; senza rete non compare nulla. **Ignora** (× nella Web) nasconde l'avviso per quella versione, che non torna più; una versione successiva sì. Dopo l'installazione l'avviso sparisce da solo. L'installazione resta sempre su richiesta. \"Controlla aggiornamenti\" legge l'ultima release del repo pubblico `github.com/sirvalerius/LeviathADM` (API GitHub, release \"latest\"; nella Python attraverso il proxy del sync con le sue credenziali se il vault è un repository git, altrimenti il proxy di sistema o la variabile `HTTPS_PROXY`, anche nella forma `http://utente:password@proxy:porta`; nella Web attraverso il browser) e la confronta con la versione installata, mostrando le note di rilascio e il link alla pagina.\n\n- **Versione Python**: \"Scarica e installa\" scarica il pack completo (`LeviathADM-demo.zip`, circa 45 MB) in `.aggiornamenti/` e sostituisce **solo i file dell'app**: `leviathadm/`, `scripts/`, `leviathadm.html`, `leviathadm.cmd`, `avvia_demo.py`, `requirements.txt`, `MANUALE.md`, `README-DEMO.md`, `SCHEMA.md`, `Template/`. Il vault (`PO <anno>/`, `Anagrafica/`, `Aree/`, `Bozze da inviare/`) e il Python embedded (`python/`) non vengono toccati. La versione precedente resta in `.aggiornamenti/backup-<versione>/` (da lì si torna indietro copiando a mano). Dopo l'installazione premi **Riavvia backend**. I `.txt` delle mail già presenti in `Template/` (i testi che puoi aver adattato) restano i tuoi: le versioni nuove vengono messe in `.aggiornamenti/nuovi-<versione>/Template/` per il confronto; i template Word e markdown invece seguono l'app. Dentro un repository git (il vault reale, `.pack/`) l'aggiornamento è rifiutato: lì comanda il sync. Da riga di comando: `python scripts/aggiornamenti.py [--installa] [--zip FILE]`.\n- **Versione Web**: \"Aggiorna leviathadm.html\" scarica il file della release dal repo e, se `leviathadm.html` sta nella cartella del vault aperta (com'è nel pack), lo sostituisce lasciando la copia precedente come `leviathadm-<versione>.html`; altrimenti lo scarica e lo sostituisci tu. Poi ricarica la pagina (F5). I template e l'app Python si aggiornano dal pack completo.\n\n## Regole comuni e casi particolari\n\n- **Conflitti di modifica.** Prima di scrivere, l'app verifica che il file non sia cambiato sul disco da quando lo ha letto (nella versione Web: data di modifica e contenuto). In caso di conflitto compare **Ricarica**: il file viene riletto senza svuotare il modulo, poi si risalva.\n- **Fine settimana.** I campi data delle riunioni chiedono conferma se la data cade di sabato o domenica; \"Cambia data\" svuota il campo.\n- **Pausa pranzo.** Le convocazioni non possono iniziare tra le 12:30 e le 14:00.\n- **Formato dei file.** I file esistenti conservano i fine riga (CRLF) e l'eventuale BOM; i file nuovi sono in UTF-8 con LF. Il frontmatter si aggiorna chiave per chiave, senza riscrivere il resto.\n- **Pagine generate.** Rilasci, Riunioni, Bozze da inviare, Stato invii, Scadenze, Da collaudare e Da firmare in `PO <anno>/` sono prodotte dagli script: le viste dell'app mostrano gli stessi dati, non vanno editate a mano.\n- **Contratto dei dati.** Campi, formati e chi legge/scrive ogni sezione sono descritti in `SCHEMA.md`.\n\n---\n\n## Versione Web: differenze\n\n| Funzione | Python | Web |\n|---|---|---|\n| Lettura di rilasci, resoconti, note, Anagrafica | sì | sì |\n| Modifica scheda, Nuovo punto di piano, Nuova persona | sì | sì |\n| Nuovo resoconto, editor a sezioni, Verbale, Riporta in bozza, partecipanti dal CSV presenze | sì | sì |\n| Resoconto con Copilot 365 (Importa da Copilot, proposta incollata, Copia prompt) | sì | sì |\n| Carica fonti (trascritti → `.md`, CSV presenze → Anagrafica, riga Riunioni), protocolli in Modifica scheda | sì | sì (i `.docx` convertiti dall'app, senza pandoc) |\n| Cruscotto con Segna inviato, Chiudi approvazione, collaudo effettivo, lettere | sì | sì |\n| Rigenera .docx, Genera mail `.msg`, Mail definitiva | sì | sì (il `.msg` del browser porta la firma del template) |\n| Convocazioni startup e collaudo (`.eml` con invito, PDF del piano di test, Verbale) | sì | sì (organizzatore dalla dashboard; al cambio di data bozza precedente eliminata e Verbale rinominato) |\n| Lettere di fine collaudo (`.docx` dai template, dati dalla scheda/resoconto/Verbale/Anagrafica) | sì | sì |\n| PDF e cartella `da mandare in firma/` | sì (Word) | no: li produce il sync del PC master |\n| Azioni, Sync, Log azioni, Riavvia backend, ricerca Ctrl+K, Apri in Outlook/Apri cartella | sì | no |\n| Aggiornamenti dal repo pubblico | sì (pack completo: app, script, template) | sì (solo `leviathadm.html`) |\n| Requisiti | Python 3.12, Outlook/Word/pandoc per le azioni | Edge o Chrome (103 o successivi per Word e mail) |\n\nNella versione Web ogni scrittura passa dalle stesse regole del codice Python (chiavi cambiate, sezioni cambiate, scadenze a +5 giorni lavorativi, ✅/❌ nella scheda), verificate dagli stessi dati di riferimento.\n";
+LV.manuale = "# Manuale di LeviathADM\n\nLeviathADM è il cruscotto del Piano Operativo (PO): legge e scrive direttamente i file markdown del vault Obsidian (\"PO 2026/\", \"Anagrafica/\") e non ha un database. Esiste in due versioni con le stesse regole:\n\n| Versione | Come si avvia | Quando usarla |\n|---|---|---|\n| **Python** (dashboard locale) | `leviathadm.cmd` nella radice del vault, poi `http://127.0.0.1:8080` | PC con Python: tutte le funzioni, comprese le azioni che lanciano gli script (convocazioni, sync, Word, Outlook) |\n| **Web** (`leviathadm.html`) | doppio clic sul file in Edge o Chrome, poi \"Apri cartella\" | PC senza Python: lettura e scrittura del vault nel browser, nessuna installazione |\n\nQuesto manuale è lo stesso nelle due versioni: le differenze sono indicate dove servono e riassunte in fondo.\n\n**Regola che vale sempre:** l'applicazione **non invia mai una mail**. Produce solo bozze (`.msg` per i resoconti, `.eml` per le convocazioni) che si aprono in Outlook e si inviano a mano.\n\n---\n\n## Avvio\n\n**Versione Python.** `leviathadm.cmd` crea l'ambiente virtuale `.venv/` al primo avvio, installa i requisiti, verifica pacchetti, Outlook, Word, pandoc, ruolo del PC e porta, poi apre il server su `http://127.0.0.1:8080`. Opzioni: `--check` (solo verifiche), `--porta N` (altra porta). L'app va avviata da una console propria e fermata con Ctrl+C. Nel pack demo `leviathadm.cmd` usa il Python embedded della cartella `python/`.\n\n**Versione Web.** Aprire `leviathadm.html`, premere **Apri cartella…** e scegliere la cartella del vault (quella che contiene `PO 2026/` e `Anagrafica/`; dal 2.0.2 il selettore parte dal Desktop, ma non può proporre da solo la cartella in cui sta `leviathadm.html`: il browser non la conosce). Il browser chiede il permesso a ogni apertura e non memorizza nulla della cartella scelta. Serve Edge o Chrome (File System Access); se una policy aziendale blocca l'accesso ai file compare un avviso nella schermata iniziale. Il pulsante **⟳** nell'header rilegge tutti i file dal disco; il pulsante **📁** accanto (dal 2.2.0) apre un altro vault senza ricaricare la pagina (stesso selettore, dal Desktop) e diventa la cartella ricordata; il suo tooltip (dal 2.4.2) dice quale cartella è aperta (dal 2.4.4, se la pagina è servita da `leviathadm-web.cmd`, solo il nome): il percorso completo quando `leviathadm.html` sta nella cartella del vault, altrimenti solo il nome, perché il browser non rivela il percorso della cartella scelta. Dal 1.5.0 la web ricorda l'ultima cartella aperta da quella copia dell'app (handle in IndexedDB, chiave = percorso del file): alla prossima apertura basta «Riapri», il browser richiede solo il permesso; «dimentica» cancella il ricordo (consigliato su PC condivisi: altri file HTML aperti nello stesso browser potrebbero leggere l'handle, ma per usarlo dovrebbero ottenere di nuovo il permesso da te).\n\n**Versione Web da `http://localhost` (dal 2.4.4).** Doppio clic su `leviathadm-web.cmd` nella cartella del vault: un piccolo server, senza Python, serve la stessa `leviathadm.html` su `http://localhost:8081/` e apre il browser; la cartella del vault si apre con **Apri cartella…** come sempre. Risponde solo da questo PC e si ferma chiudendo la finestra o con Ctrl+C. Serve quando la pagina aperta da file non basta, ad esempio per farla usare a Claude in Chrome.\n\n**Header e menu.** Il menu laterale (☰) elenca le viste; il selettore del **piano** (anno) nell'header sceglie la cartella `PO <anno>/` quando il vault ne contiene più di una; **◐** cambia tema chiaro/scuro. Nella versione Python c'è anche la **ricerca globale** (Ctrl+K) su codici, titoli e testi delle note.\n\n---\n\n## Rilasci\n\nLa vista iniziale elenca i punti di piano del piano selezionato: codice, descrizione, stato, PM, RA, RP, collaudo previsto / effettivo, rilascio previsto / effettivo. Le intestazioni ordinano la tabella (per data dove la colonna è una data); i filtri in alto restringono per stato o testo.\n\nGli **stati** del ciclo di vita, in ordine: Da Avviare, Bozza, Startup, Analisi, In corso, In Verifica, Collaudo da pianificare, In Collaudo, Collaudo, Concluso. **Collaudo da pianificare** (dal 3.0.0): è arrivata la disponibilità a collaudo e il collaudo non è ancora convocato. **In Collaudo** (dal 3.0.0) vuol dire che il collaudo è convocato ma non ancora svolto: scatta quando la convocazione di collaudo è segnata come inviata. Lo stato aggiuntivo **Rinominato** segnala una scheda storica rinumerata o confluita in un altro codice (campo `codice_rilascio_successivo`).\n\n### Dettaglio del rilascio\n\nUn clic sulla riga apre la scheda `ADMxxx-xx-xX.md`:\n\n- **Metadati e team**: codici e descrizioni di progetto, sottoprogetto e rilascio; PM, RA, RP, referente business e struttura, referente SOGEI; vincoli normativi; date; protocolli.\n- **Ciclo di vita**: lo stepper delle riunioni (Startup → Prima Analisi → SAL → Collaudo) con, per ogni fase, il resoconto collegato. Lo step **+** crea un nuovo resoconto (vedi \"Resoconti\").\n- **Riunioni, Azioni aperte, Decisioni chiave, Prossima riunione**: le sezioni della scheda. Le azioni con una scadenza (`— scadenza: GG/MM/AAAA`) compaiono anche in Scadenze.\n- **Allegati protocolli**: la tabella dei documenti protocollati (analisi, approvazione, disponibilità a collaudo, collaudo, estensione).\n- **Variazioni di date ed effort** (dal 2.1.0): il registro `## Variazioni` della scheda (data, fase, tipo, da, a, motivo, fonte) e il pulsante **Registra variazione**: scegli la fase (Analisi, Collaudo, Rilascio) e il tipo (Date o Effort), il campo \"Da\" è precompilato con la data prevista attuale della fase, \"A\" è il nuovo valore, la fonte propone l'ultimo resoconto. Per le date la scheda aggiorna anche la data prevista della fase (il valore precedente resta nel registro); `Rilasci.md` mostra l'ultima variazione di date nella colonna \"Var. date\" quando la nota manuale è vuota. I flag VARIAZIONE DATE/EFFORT del resoconto restano a cura del PM (valgono per la singola riunione).\n- **Modifica scheda**: modulo con i campi del frontmatter (anagrafica, team, date e i cinque **protocolli**: analisi, approvazione analisi, disponibilità a collaudo, collaudo, estensione esercizio — numero e data del protocollo ADM, `DA COMPLETARE` finché manca il numero; il riferimento SOGEI non è un protocollo ADM). Si salvano **solo le chiavi cambiate**; le date si normalizzano in ISO; `DA COMPLETARE` è ammesso dove un dato non è ancora noto. La tabella \"Allegati protocolli\" si compila in Obsidian.\n- **Carica fonti** (entrambe le versioni): trascritti, CSV presenze e PDF di una riunione in `_fonti/` (vedi \"Carica fonti\" sotto Resoconti).\n- **Convoca startup / Convoca collaudo** (entrambe le versioni): bozza `.eml` con invito calendario (vedi \"Convocazioni\" sotto Resoconti).\n- **Lettere di fine collaudo** (entrambe le versioni): i `.docx` di Trasmissione copia verbale e Richiesta estensione in esercizio compilati dai template (vedi \"Lettere di fine collaudo\" sotto Resoconti).\n- **Azioni** (solo Python): Convocazione startup, Convocazione collaudo, Genera mail resoconto, Prepara cartella firma. Lanciano gli script del vault in un sottoprocesso; l'output compare nel pannello.\n\n### Stato del rilascio\n\nLo stato non va più tenuto a mano: ogni volta che l'app scrive una milestone nella scheda (riga Riunioni di un nuovo resoconto, trascritto caricato, ✅ di invio, data di collaudo effettiva, lettere in firma o protocollate, protocolli salvati da Modifica scheda) lo stato **avanza da solo** allo stato suggerito dai fatti registrati, sempre e solo in avanti: Da Avviare → Bozza → Startup → Analisi → In corso → In Verifica → Collaudo da pianificare → In Collaudo → Collaudo → Concluso. La regola è in `SCHEMA.md` (\"Avanzamento automatico dello stato\"); il sync del master e il daily check la applicano in blocco a tutte le schede, così valgono anche le modifiche fatte in Obsidian.\n\nNel dettaglio rilascio, accanto allo stato, compare `→ <suggerito>` e il pulsante **Avanza stato** quando il suggerito supera lo stato scritto. Per bloccare l'automatismo su una scheda, in Modifica scheda spunta **Stato manuale**: resta il solo badge. Uno stato scelto a mano in Modifica scheda non viene riavanzato in quello stesso salvataggio; `Rinominato` non si tocca mai.\n\n### Nuovo punto di piano\n\nDal menu **Nuovo punto di piano**: codice rilascio, sottoprogetto, descrizioni, ruoli, date. Crea la cartella `PO <anno>/<codice>/` e la scheda nello stesso formato di quelle generate dall'Excel PO. Il codice deve avere la forma `ADMxxx-xx-xX` e non esistere già. I campi persona suggeriscono i nomi dell'Anagrafica e con l'icona a destra creano al volo una nuova persona.\n\n---\n\n## Resoconti\n\nOgni riunione produce un resoconto `ADMxxx-xx-xX - AAAAMMGG Resoconto <Tipo>.md` nella cartella del rilascio (la **bozza**); dopo l'invio i file passano in `inviati/`.\n\n### Nuovo resoconto\n\nDallo step **+** del ciclo di vita (o dal pulsante \"Nuovo resoconto\" nella versione Python): si sceglie la fase (uguale o successiva all'ultima già fatta, o un testo libero) e la data. Viene generato lo **scheletro** con le sezioni fisse già compilate dalla scheda e dall'Anagrafica: tabelle RIUNIONE / RESOCONTO / OBIETTIVO, LISTA PARTECIPANTI, formula dell'OBIETTIVO DELLA RIUNIONE; nella scheda viene aggiunta la riga in `## Riunioni` con ❌ (non inviato). Restano da scrivere **ARGOMENTI TRATTATI** e **AZIONI CONCORDATE** (per il collaudo: ESITO, con i casi di test presi dal Verbale).\n\nSe nella cartella del rilascio c'è il **CSV presenze di Teams** con la data della riunione (caricato con \"Carica fonti\"), la LISTA PARTECIPANTI nasce dai presenti veri (ruoli PM/RA/RP/RB riconosciuti dal team della scheda, referente SOGEI per primo) e i presenti nuovi ricevono una scheda in Anagrafica. Dalla 2.7.3 chi è rimasto collegato **meno di 2 minuti** (per esempio è entrato ed uscito prima dell'inizio) non è un presente: resta fuori dalla lista e un avviso lo nomina; un ospite \"(Non verificato)\" senza email viene riconosciuto se è in Anagrafica, anche col nome scritto al contrario (Anna Zanni = Zanni Anna); dalla 2.7.4 un avviso lo nomina (\"Riconosciuti solo dal nome … conferma che abbiano partecipato davvero\"), perché il nome di un ospite lo digita chi si collega: controlla che fosse davvero quella persona prima di inviare resoconto o lettere. Altrimenti dal team della scheda, con la nota \"[lista incompleta — integrare con report presenze Teams]\". Nell'editor il pulsante **Importa CSV presenze** sostituisce le liste ADM e SOGEI con quelle del CSV della data del resoconto.\n\n### Resoconto con Copilot 365 (dalla 2.0)\n\nDove c'è Copilot 365 e non Claude Code, la prima stesura di ARGOMENTI TRATTATI e AZIONI CONCORDATE la scrive un **agente Copilot** (istruzioni in `Template/copilot/Istruzioni agente Resoconti.md`: conoscenza = cartella `Desktop/PO VAULT` del OneDrive del PM, strumenti = flussi \"Leggi file vault\" e \"Salva proposta Copilot\"; installazione in `Template/copilot/Guida installazione agente.md`). L'agente legge il trascritto Teams e salva `Proposta Copilot.md` in `_fonti/AAAAMMGG <Fase>/` del rilascio (frontmatter con codice, data e fase; sezioni PARTECIPANTI, ARGOMENTI TRATTATI, AZIONI CONCORDATE, NOTE PER IL PM). Dopo il sync la proposta è nel vault locale.\n\nL'agente legge e scrive nella **copia del vault su OneDrive** (cartella `Desktop/PO VAULT`), non nel vault git: dopo che ha salvato la proposta, portala nel vault con \"Carica fonti\" (il file viene riconosciuto come proposta) oppure copiandola a mano in `_fonti/AAAAMMGG <Fase>/`; allo stesso modo il trascritto deve essere presente nella copia OneDrive prima di chiedere la proposta.\n\nNel modulo **Nuova riunione**, se per data e fase scelte c'è una proposta, compare la casella \"Importa da Copilot (generata il …)\": lo scheletro nasce con argomenti e azioni già compilati (i partecipanti della proposta contano solo senza CSV presenze, con la nota di lista incompleta) e le NOTE PER IL PM arrivano come avvisi, mai nel resoconto. Estuario agente: **Copia prompt per Copilot** mette negli appunti (e mostra) il prompt di `Template/copilot/Prompt resoconto.txt` con codice, fase, data e il percorso del trascritto; la risposta si incolla nel campo \"Proposta\": viene salvata in `_fonti/` con il frontmatter generato e usata subito. Nell'**editor** il pulsante \"Importa da Copilot\" sostituisce le due sezioni, dopo conferma, con la proposta della stessa data e fase. Una proposta di un'altra riunione (frontmatter discordante) è ignorata con avviso; per il **collaudo** la proposta non si usa mai (struttura fissa). \"Carica fonti\" riconosce il file (`tipo: proposta_copilot`) e lo salva senza trattarlo come trascritto. Il resoconto resta l'unico documento ufficiale: si rilegge e si corregge come sempre.\n\n### Carica fonti\n\nDal dettaglio del rilascio (o dal modulo Nuova riunione, \"Carica fonti prima\"): data, fase e uno o più file — trascritti `.docx`/`.md`/`.vtt`, il CSV presenze scaricato da Teams (col suo nome originale: contiene la data), PDF. I file vanno in `_fonti/AAAAMMGG <Fase>/` del rilascio; i `.docx` e i `.vtt` vengono convertiti in `.md` (nella versione Python con pandoc, nella Web con il lettore Word dell'app: stesso testo, senza pandoc); il CSV aggiorna l'Anagrafica (schede nuove, email mancanti); il primo trascritto entra nella riga `## Riunioni` se la colonna è vuota. Per ogni file compare l'esito: salvato, identico (già presente uguale), conflitto (esiste con contenuto diverso: \"Sovrascrivi\" per forzare), rifiutato (estensione non ammessa o oltre 200 MB). Se il resoconto di quella riunione esiste già in bozza, un link apre l'editor con le presenze importate (da salvare).\n\n### Editor a sezioni\n\nIl resoconto si modifica sezione per sezione: partecipanti (selettore con i nomi dell'Anagrafica), argomenti, azioni (una per riga, con responsabile e data), esito del collaudo. Si riscrivono **solo le sezioni cambiate**; `data_riunione`, `approvato_da` e `data_approvazione` restano allineati tra frontmatter e tabelle. Sotto lo stepper del ciclo di vita compare il resoconto della fase scelta: editor inline se è una bozza, sola lettura con il lucchetto se è già inviato.\n\n### Dal markdown al Word\n\n- **Rigenera .docx** produce il documento Word ufficiale dal `.md` con il template giusto (startup/analisi/SAL, collaudo con firme o con approvazione telematica) e imposta DATA COMPILAZIONE a oggi, nel `.md` e nel Word, se il resoconto è una bozza; un resoconto già inviato conserva la data originale (dal 2.4.3 web / 2.4.2 Python). Il `.msg` precedente, ormai superato, viene eliminato. Funziona in entrambe le versioni: nel browser il Word nasce dallo stesso template, letto dalla cartella `Template/` del vault, e viene scritto accanto al `.md`.\n- **Genera mail** crea la bozza `.msg` con il Word allegato: oggetto, testo dal template di mail (variante telematica per i collaudi con approvazione telematica), destinatari dai partecipanti del resoconto e dal team della scheda (email dall'Anagrafica; chi non ha l'email viene elencato, da aggiungere a mano in Outlook). Nella finestra scegli i PDF della cartella del rilascio da allegare (per il collaudo telematico il documento di analisi con i suoi allegati). Nella versione Python la bozza la compone Outlook stesso, con la firma istituzionale; nel browser il `.msg` è scritto dall'app e porta la firma testuale del template: per quella di Outlook usa Inserisci → Firma prima di inviare. Il `.msg` si apre con doppio clic (versione Python: pulsanti **Apri in Outlook** e **Apri cartella**; Web: **Copia percorso** nell'esito).\n- Se modifichi il `.md` dopo aver generato Word e mail, Bozze da inviare segnala ⚠️ \"docx superato\": rigenera il Word e poi la mail. Anche il sync (versione Python) rigenera i Word superati.\n\n### Invio e approvazione tacita\n\n1. Quando la mail è stata inviata davvero, **Segna inviato** (vista \"Bozze da inviare\"): i file passano in `inviati/`, `inviato: true`, `data_scadenza_approvazione` = +5 giorni lavorativi, ✅ nella scheda.\n2. Alla scadenza senza osservazioni il resoconto è approvato tacitamente: **Chiudi approvazione** registra `data_approvazione`; PDF e mail definitiva li completa il sync del master.\n3. **Mail definitiva** (quando il PDF esiste): bozza `.msg` con il template \"versione definitiva\" e il PDF allegato; poi **Segna definitivo inviato** chiude il ciclo (`definitivo_inviato: true`).\n\n### Riporta in bozza\n\nPer rettificare un resoconto già inviato: **Riporta in bozza** riporta `.md` e `.docx` nella cartella del rilascio, elimina il `.msg` obsoleto, azzera `inviato` e la scadenza, rimette ❌ nella scheda. Si corregge, si rigenera il `.docx` e al prossimo invio si segna di nuovo inviato.\n\n### Convocazioni\n\n**Convoca startup** e **Convoca collaudo** (dal dettaglio rilascio; nella versione Python nella card Azioni) producono `ADMxxx-xx-xX - AAAAMMGG Convocazione Startup.eml` / `… Convocazione Collaudo.eml` nella cartella del rilascio: la `.eml` **è essa stessa l'invito** (invito calendario incorporato), basta aprirla in Outlook e premere Invia. Destinatari dai ruoli della scheda (A = RA, in copia RP, RB e SOGEI; per la startup anche il referente SOGEI del frontmatter); chi non ha l'email in Anagrafica è segnalato nell'esito e va aggiunto in Outlook. Data proposta: startup 7 giorni lavorativi dopo oggi; collaudo dalla disponibilità a collaudo + 20 giorni, 15 (o 10) giorni prima, mai nel weekend (campo vuoto con avviso se la disponibilità è `DA COMPLETARE`). Ora `HH:MM`, mai tra le 12:30 e le 14:00; conferma se la data cade di sabato o domenica. Startup: fino a tre date alternative nel corpo. Collaudo: PDF del piano di test (fra quelli del rilascio e di `_fonti/`), documento di analisi e casi di test, precompilati dal `… Piano di Test.md` del rilascio se c'è, oppure col pulsante **Estrai dal PDF**, che legge dal PDF scelto il codice del documento di analisi (quello nell'intestazione di ogni pagina, es. `MG-28-SC-0H`) e i casi di test del capitolo Piano di Test (schede `ID TC1 / Nome` o tabella con `Id | Descrizione`, es. `AR-01 · …`, `GST-01 · …`). Ricontrolla sempre il risultato prima di generare: un PDF scansionato non ha testo e una tabella insolita può sfuggire, e in quel caso un avviso chiede di compilare a mano; crea anche il **Verbale di Collaudo** (mai sovrascritto). Col pulsante **Genera + invito .ics** (nella Python **Convocazione + invito .ics**), oltre alla `.eml` nasce `… Convocazione Collaudo.ics`: l'invito da solo, con lo stesso testo e il PDF del piano di test **dentro l'invito**, così chi accetta lo ritrova nell'evento del calendario. Si apre con **Outlook classico**: il nuovo Outlook non apre i `.ics` con il doppio clic. Per ora è una prova: prima di usarlo con ADM e SOGEI, mandalo solo a te stesso e controlla che il PDF compaia nell'evento. Se rigeneri con **Genera**, il `.ics` della stessa data viene tolto; se cambi la data, quello vecchio sparisce insieme alla vecchia bozza. Con **Segna inviata** `.eml` e `.ics` vanno insieme in `inviati/`. Il mittente (organizzatore dell'invito) è il PM della dashboard `PO 2026.md`, modificabile nella finestra.\n\n**Cambio di data del collaudo:** una nuova convocazione con un'altra data elimina la bozza `.eml` precedente non ancora segnata inviata e rinomina il Verbale alla nuova data conservando le spunte (anche quelle fatte in Obsidian), purché il collaudo non risulti già svolto (esito complessivo compilato, data del Verbale già passata o `data_collaudo_effettiva` nella scheda): in quel caso il vecchio Verbale resta e se ne crea uno nuovo.\n\n### Verbale di Collaudo\n\nLa convocazione del collaudo crea `ADMxxx-xx-xX - AAAAMMGG Verbale di Collaudo.md` con l'elenco delle verifiche. L'editor del Verbale (dal dettaglio rilascio) permette di segnare ogni verifica come superata o non superata, con data, tester e note, e l'esito complessivo (positivo, con riserva, negativo): riepilogo e dettaglio restano allineati. Il resoconto di collaudo prende da qui i casi di test e l'esito.\n\n### Lettere di fine collaudo\n\nDal dettaglio del rilascio (nella versione Python nella card Azioni), **Lettere di fine collaudo** compila i template Word `Template - ADMXXX-XX-XX Trasmissione copia verbale di collaudo.docx` e `… Richiesta estensione in esercizio.docx` e scrive i `.docx` nella cartella del rilascio (`ADMxxx-xx-xX Trasmissione copia verbale di collaudo.docx`, `ADMxxx-xx-xX - Richiesta estensione in esercizio.docx`), gli stessi nomi che Da firmare cerca. La finestra propone, modificabili: la tabella del Piano Operativo dalla scheda; i rappresentanti ADM e SOGEI dal resoconto di collaudo (altrimenti dal CSV presenze del collaudo, altrimenti dal team della scheda; dalla 2.7.3 un resoconto che ha ancora \"[lista incompleta …]\", cioè preparato prima della riunione, non conta: si usa il report presenze del giorno del collaudo, e se manca i presenti del team sono segnalati come da verificare — la console `genera-lettere` in quel caso si rifiuta senza `--adm`/`--sogei`), un nome per riga in forma Cognome Nome (i cognomi composti con particella — De Luca, Lo Presti, Della Valle — vengono riconosciuti; per gli altri scrivi `Cognome | Nome`); l'esito dal Verbale (POSITIVO · con riserva · NEGATIVO: con NEGATIVO la Richiesta estensione parte deselezionata); per la Richiesta estensione la Direzione e l'Ufficio del referente business, ricavati dall'Anagrafica (Direzione dal nodo Strutture, Ufficio come \"Ufficio\" + denominazione dell'organigramma in iniziali maiuscole) e l'Area di Staff. **Rileggi sempre l'intestazione in Word prima della firma**: la denominazione dell'ufficio è una convenzione, non un dato. Solo i segnaposto vengono sostituiti: tab, rientri e firma del Dirigente restano quelli del template; la riga `Prot.:` la compila la protocollazione.\n\nUna lettera già presente non viene toccata (\"esistente, non sovrascritta\"); con **Sovrascrivi** viene riscritta e la cartella `da mandare in firma/<Lettera>/` viene svuotata, così il sync del PC master rifà i PDF dalla lettera nuova (li rifà solo se la cartella è vuota). I PDF per Arcipelago e la cartella restano al sync del master (Word). Estuario `data_collaudo_effettiva` le lettere si creano comunque, ma compaiono in Da firmare solo quando il collaudo è registrato come svolto.\n\n---\n\n## Cruscotto\n\nCinque viste, le stesse delle pagine generate in Obsidian, calcolate al volo dai file del vault.\n\n### Scadenze\n\nQuattro sezioni: **Tassative** (convocazione del collaudo entro 20 giorni dalla disponibilità a collaudo: obbligo normativo, con nota \"provvisoria\" finché il protocollo ADM non è noto; la riga sparisce quando la convocazione di collaudo è segnata come inviata o il collaudo è svolto), **Scadute**, **Questa settimana**, **Prossime**. Vi compaiono le milestone delle schede (fine analisi, collaudo previsto, rilascio previsto), le azioni aperte con data e le scadenze di approvazione tacita dei resoconti inviati.\n\n### Bozze da inviare\n\n- **Approvazioni tacite scadute**: resoconti inviati oltre la scadenza senza approvazione → Chiudi approvazione.\n- **Bozze iniziali**: resoconti pronti nella cartella del rilascio, con lo stato di `.docx` e `.msg` → Segna inviato (chiede conferma se manca il `.msg` e ricorda la scadenza +5 giorni lavorativi).\n- **Convocazioni da inviare**: le `.eml` di startup e collaudo → Segna inviata (sposta in `inviati/`).\n- **Definitivi**: resoconti approvati di cui manca l'invio della versione definitiva → Segna definitivo inviato.\n\nUn resoconto di collaudo precompilato prima della riunione **non** compare tra le bozze finché la scheda non ha `data_collaudo_effettiva` (vedi \"Da collaudare\"). Dal 2.7.9 non vi compare mai un resoconto di collaudo **approvato in sede di riunione** (formula \"…approvazione telematicamente in sede di riunione\"): il sync non ne genera la mail, perché il verbale parte con le lettere di fine collaudo. Se serve mandarlo lo stesso, la mail si genera a mano con **Genera mail**.\n\n### Da collaudare\n\nPunti di piano con disponibilità a collaudo ricevuta e collaudo non ancora svolto. Il campo **Data collaudo effettiva** registra la riunione avvenuta (mai una data futura; conferma richiesta se cade di sabato o domenica) e fa rientrare il resoconto di collaudo nel flusso delle bozze.\n\n### Da firmare\n\nLettere di fine collaudo (Trasmissione copia verbale · Richiesta estensione in esercizio) presenti nella cartella del rilascio: **da mandare in firma** e **in attesa di protocollazione**. I pulsanti registrano i passaggi (`in_firma`, `protocollata`); nella versione Python \"Prepara cartella firma\" produce la cartella con i PDF (il sync del master lo fa da solo); nella Web i `.docx` delle lettere si creano con \"Lettere di fine collaudo\" nel dettaglio rilascio.\n\n**Copia di lavoro in Bozze da inviare (dal 3.1.0).** Il sync mette anche una copia dei PDF di ogni lettera da mandare in firma in `Bozze da inviare/Da mandare in firma/<codice> - <Lettera>/`, accanto alle bozze dei resoconti. È una copia vera, non un collegamento: ci puoi lavorare (correggere un PDF, aggiungere un file). Un file che tocchi lì non viene più aggiornato dal rilascio; gli altri seguono il rilascio a ogni sync. Quando la lettera esce da \"Da mandare in firma\" (casella spuntata) la copia sparisce e si ricompone nella cartella del rilascio `da mandare in firma/<Lettera>/`: i file modificati o aggiunti nella copia tornano nel rilascio; se un file è cambiato in tutti e due i posti restano entrambe le versioni, quella della copia con il nome `<nome> (da Bozze da inviare)`; un file cancellato nella copia resta nel rilascio. Un file aperto in quel momento rinvia l'operazione al sync successivo.\n\n**Protocollata (dal 2.2.0)** apre una finestra con i dati di protocollazione, tutti facoltativi: numero, data (calendario) e registro (Registro Contratto Sogei o Registro Ufficiale, testo libero ammesso; direzione sempre \"uscita\"). Con il numero compilato l'app scrive tre cose: il file `<lettera>.pdf.txt` accanto al PDF in `da mandare in firma/<Lettera>/` (la convenzione del vault per ogni documento protocollato: numero, data `GG/MM/AAAA`, `(U) REGISTRO …`), il campo `protocollo_collaudo` o `protocollo_estensione_esercizio` della scheda nel formato `1154 del 15/10/2026 (Registro Contratto Sogei — Protocollo in Uscita; trasmissione copia verbale di collaudo)` e la riga `Collaudo` o `Estensione esercizio` di `## Allegati protocolli` (Documento = PDF della lettera, Prot. ADM n., Data, Registro); poi il flag `protocollata` e l'avanzamento di stato (Richiesta estensione protocollata → Concluso). Estuario numero resta il solo flag, come prima. Se il `.pdf.txt` esiste già (scritto a mano), la finestra parte precompilata. Chi lavora da Obsidian può continuare a scrivere il `.pdf.txt` a mano: il sync del PC master, trovando un `.pdf.txt` valido accanto al PDF di una lettera ancora in attesa, riporta da solo i dati nella scheda e la segna protocollata.\n\n### Stato invii\n\nMatrice punti di piano × fase: per ogni resoconto **P** = provvisorio inviato, **D** = definitivo inviato, con il link al file. Sola lettura: gli stati si cambiano da \"Bozze da inviare\".\n\n---\n\n## Anagrafica\n\nElenco delle persone del vault (`Anagrafica/<Cognome Nome>.md`) con filtro per nome, organizzazione, direzione e ufficio. **Nuova persona** crea la scheda con organizzazione, direzione, ufficio, email e ruolo tipico; la stessa cosa si può fare al volo dai campi persona di Modifica scheda, Nuovo punto di piano e del selettore dei partecipanti. I nodi delle strutture (direzioni, uffici) stanno in `Anagrafica/Strutture/`.\n\n---\n\n## Azioni e Sync (versione Python)\n\nLa pagina **Azioni** raccoglie le operazioni che lanciano gli script del vault: daily check, rigenerazione delle pagine, schede dall'Excel PO, strutture, refresh Anagrafica, audit degli invii, organizzazione delle cartelle Outlook. Ogni pulsante è disabilitato, con il motivo, quando manca un prerequisito (Outlook, Word, pandoc) o quando l'azione è riservata al PC **master**.\n\nIl pulsante **Sync** esegue `scripts/sync.py`: allinea il vault con git, genera i `.msg` mancanti, ricostruisce la cartella locale `Bozze da inviare/`, archivia gli inviati e, sul master, chiude le approvazioni tacite e rigenera i `.docx` superati. **Durante un'azione ogni scrittura dell'app è sospesa** (banner in alto), così nessun file si sposta mentre git lavora. **Log azioni** mostra la cronologia delle esecuzioni.\n\n**Copia OneDrive e agente Copilot (dal 2.5.0).** Sul PC dove c'è la copia OneDrive del vault (`Desktop\\PO VAULT`, quella che legge l'agente Copilot e che la web dell'ufficio può aprire) il sync la tiene allineata al vault git nei due sensi: dopo il pull porta nel vault quello che è stato creato, modificato, spostato o cancellato nella copia (dalla web o dall'agente, es. il Piano di Test o una convocazione), prima del commit porta nella copia quello che è cambiato nel vault. Se lo stesso file è cambiato da entrambe le parti vince il vault git e la versione della copia resta in `PO VAULT\\.conflitti-sync\\<data-ora>\\`. Per ogni PDF il sync scrive anche il testo in `PO VAULT\\.testo-pdf\\<percorso del PDF>.md`: è il file che l'agente legge al posto del PDF. Sul PC senza copia OneDrive il passo non compare. **Attenzione alle cancellazioni:** un file tolto o spostato nella copia OneDrive viene tolto o spostato anche nel vault e, col sync, su tutti i PC. Resta comunque recuperabile dalla cronologia. Prima di riordinare cartelle in `PO VAULT`, ricorda che il sync ripete la stessa operazione nel vault. Se in un solo giro spariscono dalla copia più di 3 file (una cartella spostata, OneDrive che non ha finito di scaricare), il sync **non li cancella**: li elenca. Da console (`sync.cmd`) chiede cosa fare: **[C]** cancella anche dal vault, **[R]** ripristina i file nella copia OneDrive, **[Invio]** lascia in sospeso. Nel sync automatico e col pulsante Sync delle app restano in sospeso, il vault è intatto e la riga del passo 1b dice quante sono. Si decide poi con `sync.cmd`, oppure con `python scripts/sync.py --conferma-cancellazioni` o `--ripristina-cancellazioni`. Il file `.onedriveignore` nella cartella del vault (stessa sintassi del `.gitignore`) elenca ciò che non va mai nella copia OneDrive — file di configurazione, script, documentazione tecnica: non viene copiato e, se c'è già, viene tolto dalla copia (mai dal vault); si può modificare aggiungendo una riga per file o cartella.\n\n**Vault senza git.** La versione web e il pack dimostrativo sono strumenti autonomi sul PC di utilizzo: non scrivono mai su git. Se il vault non è un repository git, il sync salta pull e push e fa solo il ricalcolo locale (pagine, Bozze da inviare, archiviazione, `.msg` mancanti con Outlook, PDF con Word).\n\n**Ruoli dei PC.** `scripts/machines.json` assegna a ogni hostname il ruolo master o slave: il master è l'unico che esegue l'automazione mutante; gli slave leggono, scrivono e sincronizzano. **Riavvia backend** (nel menu) riavvia il server in una nuova console.\n\n---\n\n## Aggiornamenti (dalla 2.3.0)\n\nVoce **Aggiornamenti** del menu di entrambe le versioni. Dalla 2.4.0 il controllo è anche **automatico**: al primo avvio della giornata (dalla 2.4.1 una sola lettura al giorno: l'esito resta in `.aggiornamenti/controllo.json` per la Python e nel browser per la Web, e nello stesso giorno si riusa) viene letta l'ultima release e, se è più recente, compare un avviso — badge verde `⬆ X.Y.Z disponibile` nell'header della Web, banner verde sopra le pagine nella Python — con il link alla pagina Aggiornamenti; senza rete non compare nulla. **Ignora** (× nella Web) nasconde l'avviso per quella versione, che non torna più; una versione successiva sì. Dopo l'installazione l'avviso sparisce da solo. L'installazione resta sempre su richiesta. \"Controlla aggiornamenti\" legge l'ultima release del repo pubblico `github.com/sirvalerius/LeviathADM` (API GitHub, release \"latest\"; nella Python attraverso il proxy del sync con le sue credenziali se il vault è un repository git, altrimenti il proxy di sistema o la variabile `HTTPS_PROXY`, anche nella forma `http://utente:password@proxy:porta`; nella Web attraverso il browser) e la confronta con la versione installata, mostrando le note di rilascio e il link alla pagina.\n\n- **Versione Python**: \"Scarica e installa\" scarica il pack completo (`LeviathADM-demo.zip`, circa 45 MB) in `.aggiornamenti/` e sostituisce **solo i file dell'app**: `leviathadm/`, `scripts/`, `leviathadm.html`, `leviathadm.cmd`, `avvia_demo.py`, `requirements.txt`, `MANUALE.md`, `README-DEMO.md`, `SCHEMA.md`, `Template/`. Il vault (`PO <anno>/`, `Anagrafica/`, `Aree/`, `Bozze da inviare/`) e il Python embedded (`python/`) non vengono toccati. La versione precedente resta in `.aggiornamenti/backup-<versione>/` (da lì si torna indietro copiando a mano). Dopo l'installazione premi **Riavvia backend**. I `.txt` delle mail già presenti in `Template/` (i testi che puoi aver adattato) restano i tuoi: le versioni nuove vengono messe in `.aggiornamenti/nuovi-<versione>/Template/` per il confronto; i template Word e markdown invece seguono l'app. Dentro un repository git (il vault reale, `.pack/`) l'aggiornamento è rifiutato: lì comanda il sync. Da riga di comando: `python scripts/aggiornamenti.py [--installa] [--zip FILE]`.\n- **Versione Web**: \"Aggiorna leviathadm.html\" scarica il file della release dal repo e, se `leviathadm.html` sta nella cartella del vault aperta (com'è nel pack), lo sostituisce lasciando la copia precedente come `leviathadm-<versione>.html`; altrimenti lo scarica e lo sostituisci tu. Poi ricarica la pagina (F5). I template e l'app Python si aggiornano dal pack completo.\n\n## Regole comuni e casi particolari\n\n- **Conflitti di modifica.** Prima di scrivere, l'app verifica che il file non sia cambiato sul disco da quando lo ha letto (nella versione Web: data di modifica e contenuto). In caso di conflitto compare **Ricarica**: il file viene riletto senza svuotare il modulo, poi si risalva.\n- **Fine settimana.** I campi data delle riunioni chiedono conferma se la data cade di sabato o domenica; \"Cambia data\" svuota il campo.\n- **Pausa pranzo.** Le convocazioni non possono iniziare tra le 12:30 e le 14:00.\n- **Formato dei file.** I file esistenti conservano i fine riga (CRLF) e l'eventuale BOM; i file nuovi sono in UTF-8 con LF. Il frontmatter si aggiorna chiave per chiave, senza riscrivere il resto.\n- **Pagine generate.** Rilasci, Riunioni, Bozze da inviare, Stato invii, Scadenze, Da collaudare e Da firmare in `PO <anno>/` sono prodotte dagli script: le viste dell'app mostrano gli stessi dati, non vanno editate a mano.\n- **Contratto dei dati.** Campi, formati e chi legge/scrive ogni sezione sono descritti in `SCHEMA.md`.\n\n---\n\n## Versione Web: differenze\n\n| Funzione | Python | Web |\n|---|---|---|\n| Lettura di rilasci, resoconti, note, Anagrafica | sì | sì |\n| Modifica scheda, Nuovo punto di piano, Nuova persona | sì | sì |\n| Nuovo resoconto, editor a sezioni, Verbale, Riporta in bozza, partecipanti dal CSV presenze | sì | sì |\n| Resoconto con Copilot 365 (Importa da Copilot, proposta incollata, Copia prompt) | sì | sì |\n| Carica fonti (trascritti → `.md`, CSV presenze → Anagrafica, riga Riunioni), protocolli in Modifica scheda | sì | sì (i `.docx` convertiti dall'app, senza pandoc) |\n| Cruscotto con Segna inviato, Chiudi approvazione, collaudo effettivo, lettere | sì | sì |\n| Rigenera .docx, Genera mail `.msg`, Mail definitiva | sì | sì (il `.msg` del browser porta la firma del template) |\n| Convocazioni startup e collaudo (`.eml` con invito, PDF del piano di test, Verbale) | sì | sì (organizzatore dalla dashboard; al cambio di data bozza precedente eliminata e Verbale rinominato) |\n| Lettere di fine collaudo (`.docx` dai template, dati dalla scheda/resoconto/Verbale/Anagrafica) | sì | sì |\n| PDF e cartella `da mandare in firma/` | sì (Word) | no: li produce il sync del PC master |\n| Azioni, Sync, Log azioni, Riavvia backend, ricerca Ctrl+K, Apri in Outlook/Apri cartella | sì | no |\n| Aggiornamenti dal repo pubblico | sì (pack completo: app, script, template) | sì (solo `leviathadm.html`) |\n| Requisiti | Python 3.12, Outlook/Word/pandoc per le azioni | Edge o Chrome (103 o successivi per Word e mail) |\n\nNella versione Web ogni scrittura passa dalle stesse regole del codice Python (chiavi cambiate, sezioni cambiate, scadenze a +5 giorni lavorativi, ✅/❌ nella scheda), verificate dagli stessi dati di riferimento.\n";
 
 </script>
 </body>

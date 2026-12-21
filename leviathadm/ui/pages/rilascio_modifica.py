@@ -10,7 +10,7 @@ from leviathadm.ui.pages.anagrafica import persone
 from leviathadm.ui.widgets import campo_data, campo_persona, data_iso
 from leviathadm.vault import writers
 
-STATI = ['Da Avviare', 'Bozza', 'Startup', 'In corso', 'Analisi', 'In Verifica', 'Collaudo', 'Concluso']
+STATI = ['Da Avviare', 'Bozza', 'Startup', 'In corso', 'Analisi', 'In Verifica', 'Collaudo da pianificare', 'In Collaudo', 'Collaudo', 'Concluso']
 CAMPI_TEAM = [('pm', 'PM'), ('ra', 'RA'), ('rp', 'RP'), ('struttura_business', 'Struttura business'),
               ('referente_business', 'Referente business'), ('referente_sogei', 'Referente SOGEI')]
 CAMPI_DATE = [('data_fine_analisi', 'Fine analisi'), ('data_disponibilita_collaudo', 'Disponibilità collaudo'),

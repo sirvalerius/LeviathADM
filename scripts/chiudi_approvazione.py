@@ -11,7 +11,7 @@ Per ogni resoconto in PO 2026/*/inviati/ con:
 Esegue:
   1. Aggiorna frontmatter md: data_approvazione = oggi
   2. Aggiorna .docx: compila il campo "Data approvazione"
-  3. Converte .docx → .pdf (tramite Microsoft Word via docx2pdf)
+  3. Converte .docx → .pdf (tramite Microsoft Word, docx_pdf.py)
   4. Genera mail "versione definitiva" con PDF allegato (.msg)
 
 Uso:
@@ -23,9 +23,8 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from docx2pdf import convert as docx2pdf_convert
-
 sys.path.insert(0, str(Path(__file__).parent))
+from docx_pdf import docx_in_pdf
 from fill_template import set_data_approvazione
 from mail_utils import (
     format_tipo_riunione,
@@ -147,7 +146,7 @@ def chiudi(md_path: Path) -> None:
 
     # 3. Converti a PDF
     pdf_path = docx_path.with_suffix(".pdf")
-    docx2pdf_convert(str(docx_path), str(pdf_path))
+    docx_in_pdf(docx_path, pdf_path)
     print(f"    PDF generato: {pdf_path.name}")
 
     # 4. Mail versione definitiva

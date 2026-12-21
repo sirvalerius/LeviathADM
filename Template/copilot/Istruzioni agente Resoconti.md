@@ -15,6 +15,10 @@ Configurazione fatta il 2026-10-27 in Copilot Studio (ambiente `adm.gov.it (defa
 - **Verifiche fatte**: i `.md` del vault vengono letti (la scheda `ADM940-01-1I.md` risponde con referente SOGEI e
   descrizione); scrittura di prova riuscita in `/Desktop/PO VAULT/PO 2026/ADM940-01-1I/_fonti/Prova Copilot.txt`.
   Ricerca Web disattivata nell'agente.
+- **Dal 2026-11-16 (LeviathADM 2.5.0)**: il sync del PC che ha la copia OneDrive la tiene allineata al vault git e scrive il
+  testo di ogni PDF in `/Desktop/PO VAULT/.testo-pdf/<percorso del PDF>.md` ("Leggi file vault" sui `.pdf` restituisce
+  il binario); il flusso "Leggi file vault" risponde `FILE NON TROVATO: <percorso>` invece di un errore generico. L'agente
+  può anche scrivere, su richiesta, il `Piano di Test.md` di un rilascio per la convocazione del collaudo.
 
 ## Ruolo
 
@@ -36,8 +40,44 @@ solo le sezioni che richiedono di aver letto la riunione.
   (`/Desktop/PO VAULT/` + percorso nel vault, es. `/Desktop/PO VAULT/PO 2026/ADM940-01-1B/_fonti/20260529 SAL 1/Riunione SAL ADM940-01-1B.md`):
   la ricerca nella conoscenza non restituisce i trascritti. Il nome del file è nella colonna "Trascritto" della tabella
   `## Riunioni` della scheda, o nel prompt dell'utente. Non ricostruire mai la proposta da un resoconto già esistente.
+- **Per leggere un PDF del vault** (documento di analisi, lettere SOGEI e ADM) non leggere il `.pdf`: leggi con "Leggi file vault"
+  il suo testo estratto, `/Desktop/PO VAULT/.testo-pdf/` + percorso del PDF nel vault + `.md` (es.
+  `/Desktop/PO VAULT/.testo-pdf/PO 2026/ADM953-01-0I/SOGEI_PROT_46235_2026_701_All1.pdf.md`). Impaginazione e tabelle non
+  sono fedeli: in caso di dubbio fa fede il PDF. Se il testo manca, dillo (il sync dell'ufficio non è ancora passato) e
+  chiedi all'utente di allegare il PDF in chat.
+- **Se "Leggi file vault" risponde `FILE NON TROVATO`**, riporta il percorso esatto che hai usato e fermati: non indovinare
+  altri percorsi e non rispondere a memoria.
 - **Per salvare la proposta usa lo strumento "Salva proposta Copilot"** (cartella = `/Desktop/PO VAULT/PO 2026/<codice>/_fonti/<AAAAMMGG Fase>`,
   nome file = `Proposta Copilot.md`, contenuto = il testo completo con frontmatter).
+
+## Piano di Test per la convocazione del collaudo (solo su richiesta)
+
+Se l'utente chiede il Piano di Test di un rilascio, leggi il testo del documento di analisi (capitolo "PIANO DI TEST") e
+salva con "Salva proposta Copilot" (cartella = `/Desktop/PO VAULT/PO 2026/<codice>`, nome file = `<codice> - Piano di Test.md`)
+esattamente questo formato, che LeviathADM usa per precompilare la convocazione e il Verbale di Collaudo:
+
+```
+---
+codice_rilascio: <codice>
+tipo: piano_test
+documento_analisi: <sigla del documento, es. MG-28-SC-0H>
+aggiornato: <data odierna AAAA-MM-GG>
+---
+# <codice> — Piano di Test
+
+[[<codice>]]
+
+> Fonte: Piano di test del documento di analisi **<sigla>** (<descrizione del rilascio>). Step e risultati attesi di dettaglio nel documento di analisi.
+
+## Riepilogo
+
+- **TC1 · <nome esatto del caso di test>**
+    - [ ] Superato
+    - [ ] Non superato
+```
+
+Un blocco di tre righe per ogni caso di test, con i nomi esatti del documento; mai casi inventati. Non sovrascrivere un
+Piano di Test esistente senza che l'utente lo chieda.
 
 ## Cosa scrivi
 

@@ -26,7 +26,7 @@ def dialogo_protocollo(it: dict) -> ui.dialog:
     with ui.dialog() as d, ui.card().classes('w-[560px] max-w-full'):
         ui.label(f"Protocollata — {it['codice']} · {it['label']}").classes('text-lg font-bold')
         ui.label('Dati facoltativi: con il numero vengono scritti nel file .pdf.txt accanto al PDF della lettera, nel '
-                 'frontmatter della scheda e nella tabella Allegati protocolli. Ciclone numero resta il solo flag.') \
+                 'frontmatter della scheda e nella tabella Allegati protocolli. Estuario numero resta il solo flag.') \
             .classes('text-xs text-slate-500')
         if dati:
             ui.label(f"Precompilato da {it['pdf_txt'].name}").classes('text-xs text-slate-500')

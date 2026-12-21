@@ -49,23 +49,33 @@ def _titolo(registro: str) -> str:
 
 def parse_pdf_txt(text: str) -> dict | None:
     """Le tre righe del .pdf.txt → {numero, data (ISO), registro, direzione}; None se mancano numero o data.
-    Tollera righe estranee in testa (es. "casella di selezione…"), spazi/tab, data e registro sulla stessa riga."""
+    Tollera righe estranee in testa (es. "casella di selezione…", o la scheda della cartella copiata da Arcipelago),
+    spazi/tab, data e registro sulla stessa riga: il numero è il primo seguito subito da una data; con la sola scheda, "N. protocollo" e "Data Chiusura" (dal 2.7.10)."""
     tokens: list[str] = []
     for riga in text.replace("\r\n", "\n").split("\n"):
         tokens += [t.strip() for t in riga.split("\t") if t.strip()]
     numero = data = None
     registro, direzione = "", "U"
-    for t in tokens:
-        if numero is None and re.fullmatch(r"\d+(/\d{4})?", t):
-            numero = t
-        elif numero is not None and data is None and _iso(t):
-            data = _iso(t)
-        elif data is not None:
+    i = 0
+    while i < len(tokens):
+        t = tokens[i]
+        if numero is None:
+            if re.fullmatch(r"\d+(/\d{4})?", t) and i + 1 < len(tokens) and _iso(tokens[i + 1]):
+                numero, data = t, _iso(tokens[i + 1])
+                i += 1
+        else:
             m = re.match(r"^\(([UEI])\)\s*(.*)$", t, re.I)
             if m:
                 direzione, registro = m.group(1).upper(), _titolo(m.group(2))
             elif not registro:
                 registro = _titolo(t)
+        i += 1
+    if numero is None:   # solo la scheda di Arcipelago: N. protocollo e Data Chiusura (chiusura alla protocollazione)
+        for a, b in zip(tokens, tokens[1:]):
+            if a.lower() == "n. protocollo" and re.fullmatch(r"\d+", b):
+                numero = b
+            elif a.lower() == "data chiusura" and _iso(b.split()[0]):
+                data = _iso(b.split()[0])
     if numero is None or data is None:
         return None
     return {"numero": numero, "data": data, "registro": registro, "direzione": direzione}

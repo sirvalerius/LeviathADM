@@ -14,7 +14,7 @@ from leviathadm.vault.index import VaultIndex
 from leviathadm.vault.models import Rilascio
 from leviathadm.vault.paths import nota_id
 from mail_utils import team_from_release
-from parse_presenze import parse_presenze_csv
+from parse_presenze import avviso_brevi, parse_presenze_csv
 from update_anagrafica import anagrafica_info, update_from_presenze
 import proposta_copilot as PC
 
@@ -84,6 +84,8 @@ def crea_resoconto(idx: VaultIndex, r: Rilascio, fase: str, n_sal: int | None, d
     presenze = None
     if csv is not None:
         presenze = parse_presenze_csv(csv)
+        if avviso_brevi(presenze):
+            avvisi.append(avviso_brevi(presenze))
         if not (presenze['adm'] or presenze['sogei']):
             avvisi.append(f'CSV {csv.name} senza partecipanti riconosciuti: uso il team della scheda.')
             presenze = None

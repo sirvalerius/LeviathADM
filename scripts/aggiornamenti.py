@@ -84,7 +84,7 @@ RADICE = Path(__file__).resolve().parents[1]   # vault o pack (scripts/ sta nell
 
 def proxy_del_sync(root: Path = RADICE) -> str | None:
     """`http.proxy` del repo (2.4.1): è il proxy con le credenziali che `sync.py` tiene aggiornato ([P] cambia password).
-    Ciclone git, senza repo o senza chiave: None (resta il proxy di sistema, senza credenziali)."""
+    Estuario git, senza repo o senza chiave: None (resta il proxy di sistema, senza credenziali)."""
     try:
         r = subprocess.run(["git", "-C", str(root), "config", "--get", "http.proxy"], capture_output=True, text=True, timeout=15)
     except (OSError, subprocess.SubprocessError):

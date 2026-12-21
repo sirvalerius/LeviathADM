@@ -83,6 +83,17 @@ def organizzatore_default() -> str:
         return ''
 
 
+def esito_estrazione(r: dict) -> tuple[str, str]:
+    """(messaggio, "ok" | "avviso") di "Estrai dal PDF" dal risultato di piano_test.estrai_da_pdf: stessi testi della web
+    (LV.conv.esitoEstrazione, golden `esito_estrazione`)."""
+    if not r["documento"] and not r["verifiche"]:
+        return "Nel PDF non trovo né il codice del documento né un Piano di Test riconoscibile: compila a mano.", "avviso"
+    if not r["verifiche"]:
+        return f"Trovato il documento {r['documento']}, ma nessun Piano di Test riconoscibile: scrivi i casi di test a mano.", "avviso"
+    doc = f" e il documento {r['documento']}" if r["documento"] else ""
+    return f"Estratti {len(r['verifiche'])} casi di test{doc}: ricontrolla prima di generare.", "ok"
+
+
 def dialogo_convocazione(idx, r: Rilascio, tipo: str, data_proposta: str) -> ui.dialog:
     az = A.CATALOGO['convocazione_startup' if tipo == 'startup' else 'convocazione_collaudo']
     pre = precompila_collaudo(r.path.parent) if tipo == 'collaudo' else {}
@@ -110,12 +121,27 @@ def dialogo_convocazione(idx, r: Rilascio, tipo: str, data_proposta: str) -> ui.
             if not pre['piano_trovato']:
                 ui.label('Piano di Test.md non trovato: compila documento e verifiche a mano.').classes('text-xs text-amber-800')
             pdf = ui.select(pre['pdf'], label='PDF del piano di test (allegato)').classes('w-full')
+            estrai = ui.button('Estrai dal PDF').props('flat dense no-caps') \
+                .tooltip('Legge dal PDF scelto il codice del documento di analisi e i casi di test del Piano di Test')
             documento = ui.input('Documento di analisi', value=pre['documento']).classes('w-full')
             verifiche = ui.textarea('Casi di test (uno per riga)', value='\n'.join(pre['verifiche'])).classes('w-full')
+
+            def estrai_dal_pdf():   # 2.6.0: stessa estrazione della web (piano_test.estrai_da_pdf)
+                if not pdf.value:
+                    ui.notify('Scegli prima il PDF del piano di test.', type='warning')
+                    return
+                r = piano_test.estrai_da_pdf(Path(pdf.value))
+                if r['documento']:
+                    documento.value = r['documento']
+                if r['verifiche']:
+                    verifiche.value = '\n'.join(r['verifiche'])
+                msg, tipo = esito_estrazione(r)
+                ui.notify(msg, type='positive' if tipo == 'ok' else 'warning')
+            estrai.on_click(estrai_dal_pdf)
         ui.label('Genera una bozza .eml da aprire in Outlook e inviare a mano; se esiste già viene sostituita, '
                  'il Verbale non viene mai sovrascritto.').classes('text-xs text-slate-500')
 
-        def ctx() -> dict | None:
+        def ctx(con_ics: bool = False) -> dict | None:
             try:
                 dt = date.fromisoformat((data.value or '').strip())
             except ValueError:
@@ -143,11 +169,15 @@ def dialogo_convocazione(idx, r: Rilascio, tipo: str, data_proposta: str) -> ui.
                 if not v:
                     ui.notify('Almeno un caso di test.', type='warning')
                     return None
-                ctx_ = {**base, 'pdf': pdf.value, 'documento': documento.value.strip(), 'verifiche': v}
+                ctx_ = {**base, 'pdf': pdf.value, 'documento': documento.value.strip(), 'verifiche': v,
+                        'ics': ['--ics'] if con_ics else []}
             d.close()        # il pannello di esecuzione vive a livello di pagina: resta visibile con l'esito
             return ctx_
 
         with ui.row().classes('gap-3'):
             pulsante_azione(az, rilascio=r.codice, ctx_fn=ctx, props='unelevated')
+            if tipo == 'collaudo':   # 2.7.0: in più l'invito .ics da solo, col PDF incorporato (prova con Outlook classico)
+                pulsante_azione(az, rilascio=r.codice, ctx_fn=lambda: ctx(True), props='outline',
+                                titolo='Convocazione + invito .ics')
             ui.button('Annulla', on_click=d.close).props('flat')
     return d

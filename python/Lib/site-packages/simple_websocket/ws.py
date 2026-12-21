@@ -19,7 +19,8 @@ from wsproto.events import (
 from wsproto.extensions import PerMessageDeflate
 from wsproto.frame_protocol import CloseReason
 from wsproto.utilities import LocalProtocolError
-from .errors import ConnectionError, ConnectionClosed
+from .cors import validate_origin
+from .errors import ConnectionError, ConnectionClosed, OriginNotAllowed
 
 
 class Base:
@@ -80,7 +81,7 @@ class Base:
             out_data = self.ws.send(Message(data=data))
         else:
             out_data = self.ws.send(TextMessage(data=str(data)))
-        self.sock.send(out_data)
+        self.sock.sendall(out_data)
 
     def receive(self, timeout=None):
         """Receive data over the WebSocket connection.
@@ -116,7 +117,7 @@ class Base:
         out_data = self.ws.send(CloseConnection(
             reason or CloseReason.NORMAL_CLOSURE, message))
         try:
-            self.sock.send(out_data)
+            self.sock.sendall(out_data)
         except BrokenPipeError:  # pragma: no cover
             pass
         self.connected = False
@@ -149,7 +150,7 @@ class Base:
                             self.event.set()
                             break
                         self.pong_received = False
-                        self.sock.send(self.ws.send(Ping()))
+                        self.sock.sendall(self.ws.send(Ping()))
                         next_ping = max(now, next_ping) + self.ping_interval
                         continue
                 in_data = self.sock.recv(self.receive_bytes)
@@ -241,7 +242,7 @@ class Base:
                 self.event.set()
                 keep_going = False
         if out_data:
-            self.sock.send(out_data)
+            self.sock.sendall(out_data)
         return keep_going
 
 
@@ -297,8 +298,9 @@ class Server(Base):
 
     @classmethod
     def accept(cls, environ, subprotocols=None, receive_bytes=4096,
-               ping_interval=None, max_message_size=None, thread_class=None,
-               event_class=None, selector_class=None):
+               ping_interval=None, max_message_size=None,
+               cors_allowed_origins=None, cors_trust_forwarded_headers=False,
+               thread_class=None, event_class=None, selector_class=None):
         """Accept a WebSocket connection from a client.
 
         :param environ: A WSGI ``environ`` dictionary with the request details.
@@ -323,6 +325,21 @@ class Server(Base):
         :param max_message_size: The maximum size allowed for a message, in
                                  bytes, or ``None`` for no limit. The default
                                  is ``None``.
+        :param cors_allowed_origins: Origin or list of origins that are allowed
+                                     to connect to this server. Leave unset to
+                                     Only allow the same origin. Set this
+                                     argument to ``'*'`` or ``['*']`` to allow
+                                     all origins, or to the allowed origin(s).
+        :param cors_trust_forwarded_headers: When ``cors_allowed_origins`` is
+                                             not set, this setting decides if
+                                             the ``X-Forwarded-Host`` and
+                                             ``X-Forwarded-Proto`` headers can
+                                             be used when checking for a
+                                             matching origin. The default is
+                                             ``False``. For security reasons,
+                                             set to ``True`` only when there is
+                                             a reverse proxy that sets these
+                                             headers.
         :param thread_class: The ``Thread`` class to use when creating
                              background threads. The default is the
                              ``threading.Thread`` class from the Python
@@ -335,6 +352,18 @@ class Server(Base):
                                ``selectors.DefaultSelector`` class from the
                                Python standard library.
         """
+        # validate the origin
+        origin = environ.get('HTTP_ORIGIN')
+        host = environ.get('HTTP_HOST')
+        forwarded_host = environ.get('HTTP_X_FORWARDED_HOST') \
+            if cors_trust_forwarded_headers else None
+        forwarded_proto = environ.get('HTTP_X_FORWARDED_PROTO') \
+            if cors_trust_forwarded_headers else None
+        if not validate_origin(origin, host, cors_allowed_origins,
+                               forwarded_host, forwarded_proto):
+            # origin is not allowed
+            raise OriginNotAllowed(origin)
+
         return cls(environ, subprotocols=subprotocols,
                    receive_bytes=receive_bytes, ping_interval=ping_interval,
                    max_message_size=max_message_size,
@@ -465,7 +494,7 @@ class Client(Base):
         out_data = self.ws.send(Request(host=self.host, target=self.path,
                                         subprotocols=self.subprotocols,
                                         extra_headers=self.extra_headeers))
-        self.sock.send(out_data)
+        self.sock.sendall(out_data)
 
         while True:
             in_data = self.sock.recv(self.receive_bytes)

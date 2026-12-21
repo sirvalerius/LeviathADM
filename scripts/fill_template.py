@@ -285,6 +285,8 @@ def fill_resoconto(data: dict, output_path: Path | str | None = None) -> Path:
             _set_cell_text(row.cells[2], nome)
         else:                              # append extra rows after the last
             _add_table_row(t3, [ruolo, ufficio, nome])
+    for row in t3.rows[len(ordered) + 1:5]:  # 2.7.2: template rows left unused would keep "(RB) DIREZIONE – UFFICIO"
+        row._tr.getparent().remove(row._tr)
 
     # --- Table 4: SOGEI participants ---
     # Col 0 empty, col 1 empty, col 2 = nome (same position as ADM "Nome" column)
@@ -377,17 +379,17 @@ if __name__ == "__main__":
         "adm_participants": [
             ("(PM) DOTD - ATTUAZIONE PROGETTI E SICUREZZA INFORMATICA", "", "Astolfo Lunardi"),
             ("(RA) DOTD - GOVERNO E TRANSIZIONE DIGITALE",              "", "Uragano Venusta"),
-            ("(RP) DODT - ANALISI E PROCESSI",                          "", "Ortensia Ersilia"),
-            ("(RP) DODT - ANALISI E PROCESSI",                          "", "Maestrale Venusta"),
-            ("(RB) DGIO",                                               "", "Estuario Prudenzia"),
-            ("DGIO - Ufficio Territoriale",                             "", "Uragano Cassiopea"),
+            ("(RP) DODT - ANALISI E PROCESSI",                          "", "Rugiada Ipazia"),
+            ("(RP) DODT - ANALISI E PROCESSI",                          "", "Ortensia Amerigo"),
+            ("(RB) DGIO",                                               "", "Foschia Romualdo"),
+            ("DGIO - Ufficio Territoriale",                             "", "Vortice Demetrio"),
             ("DGIO - Ufficio Antifrode",                                "", "Aquilone Amerigo"),
-            ("DGIO - Ufficio Territoriale",                             "", "Quadrante Cassiopea"),
+            ("DGIO - Ufficio Territoriale",                             "", "Scirocco Ersilia"),
         ],
         "sogei_participants": [
             "Dirupo Ipazia",
-            "Cumulo Ipazia",
-            "Uragano Gelsomina",
+            "Aquilone Leopoldo",
+            "Zenit Leopoldo",
         ],
         "obiettivo_testo": (
             "In data 12 maggio 2026 si e svolta la prima riunione di analisi, tenutasi a distanza, "
@@ -406,7 +408,7 @@ if __name__ == "__main__":
             "al flusso sanzionatorio. E emersa la necessita di definire quale tipo di visualizzazione "
             "rendere disponibile agli uffici e quale lavorazione, se prevista, essi debbano effettuare "
             "a fronte dei dati ricevuti. La progettazione dell'interfaccia sara curata da Anna Virginia "
-            "Uragano (SOGEI) nell'ambito della reingegnerizzazione del SIC.",
+            "Zenit (SOGEI) nell'ambito della reingegnerizzazione del SIC.",
 
             "Il secondo punto riguarda lo scambio reciproco delle date di controllo tra ADM e Guardia "
             "di Finanza, al fine di evitare che lo stesso esercizio venga sottoposto a verifiche "
@@ -414,26 +416,26 @@ if __name__ == "__main__":
 
             "Il terzo punto riguarda il completamento dell'integrazione con il sistema ARES, controparte "
             "extratributaria del MUV per la parte amministrativa. A differenza del MUV, il servizio con "
-            "ARES e ancora da definire nel flusso di scambio dati. La dottoressa Estuario ha rappresentato "
+            "ARES e ancora da definire nel flusso di scambio dati. La dottoressa Foschia ha rappresentato "
             "la necessita di affidare la gestione di ARES a un unico referente per garantire continuita, "
-            "e ha comunicato che si coordinera con il dottor Quadrante e con Gianluca Ciaravola per definire "
+            "e ha comunicato che si coordinera con il dottor Tramontana e con Gianluca Ciaravola per definire "
             "l'assegnazione.",
 
             "Nel corso del confronto con gli uffici territoriali e emerso che il flusso tributario su "
             "STAMPS non viene attualmente utilizzato, in quanto storicamente giudicato poco praticabile; "
             "le violazioni amministrative vengono invece regolarmente inserite sul SIC e transitate su "
-            "STAMPS. Il dottor Uragano ha segnalato che l'anello mancante nel ciclo tributario e la "
+            "STAMPS. Il dottor Vortice ha segnalato che l'anello mancante nel ciclo tributario e la "
             "redazione del Processo Verbale di Constatazione (PVC), di competenza dell'ufficio controlli, "
             "che dovrebbe transitare su STAMPS per completare l'iter fino all'atto di accertamento. "
             "Tale criticita, pur non rientrando nell'ambito diretto del presente obiettivo, e stata "
             "rilevata come priorita da affrontare in parallelo.",
         ],
         "azioni_testi": [
-            "Uragano Gelsomina (SOGEI) predisporra una proposta di prototipo per la visualizzazione "
+            "Zenit Leopoldo (SOGEI) predisporra una proposta di prototipo per la visualizzazione "
             "dei dati GDF sul SIC entro fine maggio / primi di giugno 2026, previo allineamento interno "
-            "con Cumulo Stefano.",
+            "con Aquilone Stefano.",
 
-            "Estuario Prudenzia (ADM) si coordinera con il dottor Quadrante e Gianluca Ciaravola per "
+            "Foschia Romualdo (ADM) si coordinera con il dottor Tramontana e Gianluca Ciaravola per "
             "definire il referente responsabile del sistema ARES e del collegamento SIC-STAMPS per il "
             "flusso tributario.",
 

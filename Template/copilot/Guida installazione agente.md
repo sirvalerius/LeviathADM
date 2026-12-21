@@ -41,6 +41,9 @@ conoscenza importata e aggiungi la tua cartella `Desktop/PO VAULT`.
    - Salva bozza, rinomina, **Pubblica**, "Torna all'agente"; poi **Aggiungi uno strumento → filtro Flusso →** il flusso → Aggiungi e configura.
 5. Allo stesso modo il flusso **Leggi file vault**: input di testo `percorso`; azione OneDrive **Ottieni contenuto file in base al percorso**
    (Percorso file = `percorso`); output di testo `testo` = espressione `string(body('Ottieni_contenuto_file_in_base_al_percorso'))`.
+   Aggiungi poi un secondo **Rispondi all'agente** dopo l'azione OneDrive, con **Configura esecuzione dopo** = "non riuscita" e
+   "timeout" (non "riuscita"), output `testo` = `FILE NON TROVATO: ` seguito dall'input `percorso`: senza, un file mancante
+   produce un errore generico (BadGateway) e l'agente non sa che cosa è successo.
 6. Nelle descrizioni dei due strumenti indica i percorsi d'esempio (`/Desktop/PO VAULT/PO 2026/<codice>/_fonti/<AAAAMMGG Fase>`).
 7. Non usare il connettore OneDrive "Crea file" direttamente come strumento: il parametro "File Content" è binario e l'IA non riesce a compilarlo.
 
@@ -56,7 +59,9 @@ Poi **Pubblica** l'agente e, in **Canali**, abilita Teams / Microsoft 365 Copilo
 
 ## 6. Uso quotidiano
 
-1. Scarica trascritto (e CSV presenze) da Teams, caricali con "Carica fonti" in LeviathADM e copiali anche in `PO VAULT` (OneDrive).
+1. Scarica trascritto (e CSV presenze) da Teams e caricali con "Carica fonti" in LeviathADM. Dal 2.5.0, sul PC che ha la copia
+   `Desktop\PO VAULT`, il sync la allinea da solo al vault (nei due sensi) e scrive il testo dei PDF in `PO VAULT\.testo-pdf\`:
+   non serve più copiare a mano.
 2. In LeviathADM, Nuova riunione → **Copia prompt per Copilot** → incolla nella chat dell'agente.
 3. L'agente scrive `Proposta Copilot.md` nella copia OneDrive: portala nel vault con **Carica fonti** (riconosciuta come proposta) o copiandola in `_fonti/<AAAAMMGG Fase>/`.
 4. Nuova riunione con la stessa data e fase → casella **Importa da Copilot** → scheletro con ARGOMENTI e AZIONI già compilati; le NOTE PER IL PM compaiono come avvisi. Rileggi, correggi, Rigenera .docx, sync.

@@ -89,7 +89,7 @@ def get_email(name: str) -> str:
             # Derivazione ADM: nome.cognome@adm.gov.it
             if org == "ADM":
                 # "Zenit Amerigo" → amerigo.zenit@adm.gov.it
-                # "Maestrale Venusta" → venusta.maestrale@adm.gov.it
+                # "Ortensia Amerigo" → amerigo.ortensia@adm.gov.it
                 cognome = parts[0].lower()
                 nomi = [p.lower() for p in parts[1:]]
                 return f"{'.'.join(nomi)}.{cognome}@adm.gov.it"
@@ -133,7 +133,7 @@ def team_from_release(text: str) -> dict[str, list[str]]:
             continue
         for role in ("PM", "RA", "RP", "RB"):
             if f"({role})" in ruolo_up or ruolo_up.startswith(role):
-                # RP può essere "Ortensia - Maestrale": cerco i nomi completi
+                # RP può essere "Rugiada - Ortensia": cerco i nomi completi
                 if " - " in nome_cell or " – " in nome_cell:
                     for cognome in re.split(r"\s*[-–]\s*", nome_cell):
                         cognome = cognome.strip()
@@ -152,7 +152,7 @@ def team_from_release(text: str) -> dict[str, list[str]]:
             p = _anagrafica_by_surname(surname)
             result["RB"] = [p.stem if p else nome]
 
-    # Riga SOGEI: **SOGEI:** Rugiada Sigismonda (referente), Foschia Venusta, ...
+    # Riga SOGEI: **SOGEI:** Rugiada Sigismonda (referente), Libeccio Brunilde, ...
     m = re.search(r"\*\*SOGEI:\*\*\s*(.+)", text)
     if m:
         for part in m.group(1).split(","):
@@ -219,11 +219,15 @@ def collaudo_resoconto_pronto(md_path: Path) -> bool:
     futura). Evita che un resoconto precompilato in anticipo — per essere
     mostrato e approvato in sede di riunione — finisca tra le bozze da
     inviare prima che il collaudo si sia effettivamente svolto (vedi anche
-    build_da_collaudare.py / Da collaudare.md). Per i resoconti non di
-    collaudo ritorna sempre True: nessun gate."""
+    build_da_collaudare.py / Da collaudare.md). False anche per i collaudi
+    approvati in sede di riunione (dal 2.7.9): non c'è un'approvazione da
+    chiedere via mail, il verbale parte con le lettere di fine collaudo.
+    Per i resoconti non di collaudo ritorna sempre True: nessun gate."""
     fm_res = parse_frontmatter(md_path)
     if fm_res.get("tipo_riunione", "").strip().lower() != "collaudo":
         return True
+    if "approvazione telematicamente in sede di riunione" in " ".join(md_path.read_text(encoding="utf-8").lower().split()):
+        return False
     codice = fm_res.get("codice_rilascio", "").strip() or md_path.parent.name
     scheda = VAULT / "PO 2026" / codice / f"{codice}.md"
     if not scheda.exists():

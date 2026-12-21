@@ -51,7 +51,7 @@ def avanzamento_stato(r: Rilascio, oggi: date | None = None) -> dict | None:
     if (fm.get('stato') or '').strip() == avanza_stato.RINOMINATO:
         return None
     riunioni = [{'fase': m.fase, 'inviato': m.inviato} for m in r.riunioni]
-    s = avanza_stato.suggerisci(fm, riunioni, oggi or date.today())
+    s = avanza_stato.suggerisci(fm, riunioni, oggi or date.today(), avanza_stato.convocato(r.path.parent))
     if not s or avanza_stato.rango(s) <= avanza_stato.rango(r.stato):
         return None
     return {'da': r.stato, 'a': s, 'manuale': (fm.get('stato_manuale') or '').strip().lower() == 'true'}
@@ -193,7 +193,7 @@ def render_rilascio(codice: str) -> None:
                     if res.path.parent.name == 'inviati':
                         ui.label('Inviato: sola lettura. Per correggerlo usa "Riporta in bozza" nella pagina del resoconto.')
                     elif bloccato:
-                        ui.label('Ciclone sezioni standard: modificabile solo come nota grezza.')
+                        ui.label('Estuario sezioni standard: modificabile solo come nota grezza.')
                     else:
                         ui.label('Bozza: campi modificabili.')
                     ui.link('Apri pagina', f'/resoconto/{nid}').classes('text-sm text-blue-900')

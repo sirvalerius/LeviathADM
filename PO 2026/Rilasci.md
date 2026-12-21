@@ -1,5 +1,5 @@
 ---
-aggiornato: 2026-11-02
+aggiornato: 2026-12-21
 ---
 
 # Rilasci PO 2026
@@ -12,15 +12,15 @@ Ordinati per data collaudo prevista. "Var. date" mostra `nota_variazione_date` s
 
 | Codice | Descrizione rilascio | Stato | Struttura | Collaudo prev. | Rilascio prev. | Fine analisi | Var. date | Collaudo eff. | Rilascio eff. |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [[ADM905-01-0A]] | Archivio digitale delle concessioni marittime e aerostatiche | Concluso | DDOC | 2026-09-03 | 2026-09-18 | 2026-07-05 |  | 2026-09-03 | 2026-09-18 |
-| [[ADM902-03-0C]] | Verifica automatica dell'integrità dei sigilli doganali sui dirigibili | Collaudo | DDOC | 2026-10-26 | 2026-11-22 | 2026-09-03 |  | 2026-10-26 |  |
-| [[ADM902-02-0B]] | Sportello telematico per le dichiarazioni doganali degli zeppelin | In Verifica | DDOC | 2026-11-12 | 2026-12-12 | 2026-09-23 |  |  |  |
-| [[ADM904-02-0B]] | Monitoraggio delle scommesse sulle regate di dirigibili | In corso | DGLL | 2027-01-21 | 2027-02-20 |  |  |  |  |
-| [[ADM904-01-0A]] | Cruscotto di monitoraggio delle accise sulle caldaie a vapore | In corso | DACV | 2027-01-22 | 2027-01-31 | 2026-09-23 | 01/01 → 22/01 (collaudo) |  |  |
-| [[ADM903-02-0B]] | Tracciabilità delle partite di tabacco provenienti da Atlantide | Analisi | DACV | 2027-02-01 | 2027-03-02 | 2026-12-02 |  |  |  |
-| [[ADM902-01-0A]] | Registro telematico dei dazi sui dirigibili in transito | Bozza | DDOC | 2027-02-10 | 2027-03-12 |  |  |  |  |
-| [[ADM903-01-0A]] | Anagrafe nazionale degli alchimisti autorizzati alla distillazione | Startup | DACV | 2027-02-22 | 2027-03-22 |  |  |  |  |
-| [[ADM901-01-0A]] | Portale per la vendita di biglietti delle lotterie lunari | Da Avviare | DGLL | 2027-03-02 | 2027-04-01 |  |  |  |  |
+| [[ADM905-01-0A]] | Archivio digitale delle concessioni marittime e aerostatiche | Concluso | DDOC | 2026-10-22 | 2026-11-06 | 2026-08-23 |  | 2026-10-22 | 2026-11-06 |
+| [[ADM902-03-0C]] | Verifica automatica dell'integrità dei sigilli doganali sui dirigibili | Collaudo | DDOC | 2026-12-14 | 2027-01-10 | 2026-10-22 |  | 2026-12-14 |  |
+| [[ADM902-02-0B]] | Sportello telematico per le dichiarazioni doganali degli zeppelin | Collaudo da pianificare | DDOC | 2026-12-31 | 2027-01-30 | 2026-11-11 |  |  |  |
+| [[ADM904-02-0B]] | Monitoraggio delle scommesse sulle regate di dirigibili | In corso | DGLL | 2027-03-11 | 2027-04-10 |  |  |  |  |
+| [[ADM904-01-0A]] | Cruscotto di monitoraggio delle accise sulle caldaie a vapore | In corso | DACV | 2027-03-12 | 2027-03-21 | 2026-11-11 | 19/02 → 12/03 (collaudo) |  |  |
+| [[ADM903-02-0B]] | Tracciabilità delle partite di tabacco provenienti da Atlantide | Analisi | DACV | 2027-03-22 | 2027-04-20 | 2027-01-20 |  |  |  |
+| [[ADM902-01-0A]] | Registro telematico dei dazi sui dirigibili in transito | Bozza | DDOC | 2027-03-31 | 2027-04-30 |  |  |  |  |
+| [[ADM903-01-0A]] | Anagrafe nazionale degli alchimisti autorizzati alla distillazione | Startup | DACV | 2027-04-12 | 2027-05-10 |  |  |  |  |
+| [[ADM901-01-0A]] | Portale per la vendita di biglietti delle lotterie lunari | Da Avviare | DGLL | 2027-04-20 | 2027-05-20 |  |  |  |  |
 
 ## Storico (rinominati / confluiti)
 

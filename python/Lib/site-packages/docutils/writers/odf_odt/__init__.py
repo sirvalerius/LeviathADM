@@ -1,4 +1,4 @@
-# $Id: __init__.py 10196 2025-08-07 06:35:37Z milde $
+# $Id: __init__.py 10414 2026-11-24 17:27:16Z milde $
 # Author: Dave Kuhlman <dkuhlman@davekuhlman.org>
 # Copyright: This module has been placed in the public domain.
 
@@ -2122,6 +2122,12 @@ class ODFTranslator(nodes.GenericNodeVisitor):
             return 0
 
     def visit_image(self, node) -> None:
+        if not self.settings.file_insertion_enabled:
+            self.document.reporter.warning(
+                'Cannot insert image, file insertion disabled.',
+                base_node=node)
+            # TODO: Insert "alt" text or link to external image.
+            return
         # Capture the image file.
         source = node['uri']
         uri_parts = urllib.parse.urlparse(source)

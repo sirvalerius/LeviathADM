@@ -38,6 +38,20 @@ def parse_date(raw: str) -> date | None:
     return None
 
 
+_CONV_COLLAUDO_RE = re.compile(r" - (\d{8}) Convocazione Collaudo\.eml$")
+
+
+def convocazione_collaudo_inviata(rilascio_dir: Path, data_disp: date) -> bool:
+    """True se in `inviati/` del rilascio c'è una convocazione di collaudo (archiviata = invio confermato
+    dall'utente) per una riunione dalla data di disponibilità in poi: l'obbligo di convocare è assolto e la
+    scadenza tassativa non va più mostrata. Una convocazione più vecchia (es. di un collaudo precedente) non conta."""
+    for p in (rilascio_dir / "inviati").glob("*Convocazione Collaudo.eml"):
+        m = _CONV_COLLAUDO_RE.search(p.name)
+        if m and m.group(1) >= data_disp.strftime("%Y%m%d"):
+            return True
+    return False
+
+
 def week_end(today: date) -> date:
     """Domenica della settimana corrente."""
     return today + timedelta(days=6 - today.weekday())
@@ -96,8 +110,11 @@ def collect(today: date) -> list[dict]:
         # Il conteggio reale parte dalla protocollazione ADM; se non è ancora
         # nota si usa la data dichiarata da SOGEI come stima prudenziale
         # (la scadenza reale è uguale o successiva, mai precedente).
+        # Assolta (e quindi non più mostrata) quando il collaudo è svolto o la
+        # sua convocazione è stata inviata (archiviata in inviati/).
         data_disp = parse_date(fm.get("data_disponibilita_collaudo", ""))
-        if data_disp and not fm.get("data_collaudo_effettiva", "").strip():
+        if (data_disp and not fm.get("data_collaudo_effettiva", "").strip()
+                and not convocazione_collaudo_inviata(md.parent, data_disp)):
             provvisoria = "DA COMPLETARE" in fm.get("protocollo_disponibilita_collaudo", "").upper()
             scadenza_conv = data_disp + timedelta(days=20)
             nota = f"TASSATIVO — disponibilità a collaudo del {fmt_date(data_disp)}"

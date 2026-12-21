@@ -6,15 +6,19 @@ con sezioni numerate ("1. Riepilogo", "2. Partecipanti", ecc.).
 
 Funzioni pubbliche:
   find_presenze_csv(rel_dir, data_riunione) -> Path | None
-  parse_presenze_csv(csv_path) -> dict con chiavi:
+  parse_presenze_csv(csv_path, anagrafica=None) -> dict con chiavi:
       "adm":   list[dict]  — {nome, email, ruolo_teams}
       "sogei": list[dict]  — {nome, email}
       "altri": list[dict]  — {nome, email} (dominio non riconosciuto)
+      "brevi": list[dict]  — {nome, email, durata_s}: collegati meno di SOGLIA_PRESENZA_S, non presenti (2.7.3)
+      "da_nome": list[str] — presenti riconosciuti dall'Anagrafica solo dal nome digitato in Teams (2.7.4)
       "data":  str         — data riunione dal CSV (AAAA-MM-GG)
       "titolo": str        — titolo riunione
+  avviso_brevi(presenze) -> str
 """
 from __future__ import annotations
 import re
+import unicodedata
 from pathlib import Path
 from datetime import datetime
 
@@ -50,7 +54,7 @@ def find_presenze_csv(rel_dir: Path, data_riunione: str | None = None) -> Path |
                 return c
         return None        # data nota ma nessun CSV: mai il CSV di un'altra riunione
 
-    # Ciclone data: il più recente per data di modifica
+    # Estuario data: il più recente per data di modifica
     return max(csvs, key=lambda p: p.stat().st_mtime)
 
 
@@ -102,7 +106,71 @@ def _classify(email: str) -> str:
     return "altro"
 
 
-def parse_presenze_csv(csv_path: Path) -> dict:
+SOGLIA_PRESENZA_S = 120   # 2.7.3: chi resta collegato meno di 2 minuti (es. entra ed esce prima dell'inizio) non è un presente
+
+
+def _durata_s(testo: str) -> int | None:
+    """"1h 2m 3s" / "52m 21s" / "34m" / "23s" → secondi; None se la colonna manca o non si legge (conta come presente)."""
+    m = re.fullmatch(r"(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+)s)?", (testo or "").strip())
+    if not m or not any(m.groups()):
+        return None
+    h, mi, s = (int(g or 0) for g in m.groups())
+    return h * 3600 + mi * 60 + s
+
+
+def _chiave(nome: str) -> str:
+    """Confronto dei nomi senza maiuscole né accenti (come LV.md.normalizza)."""
+    s = "".join(c for c in unicodedata.normalize("NFD", nome) if not unicodedata.combining(c))
+    return " ".join(s.lower().split())
+
+
+def anagrafica_del_vault(csv_path: Path) -> dict[str, dict]:
+    """Anagrafica del vault che contiene il CSV ({stem: {organizzazione, email}}): la cartella `Anagrafica` accanto alla
+    cartella `PO <anno>` che contiene il CSV. Fuori da un `PO <anno>` nessuna Anagrafica (mai quella del repository)."""
+    for d in Path(csv_path).resolve().parents:
+        if re.fullmatch(r"PO \d{4}", d.name):
+            out = {}
+            for p in sorted((d.parent / "Anagrafica").glob("*.md")):
+                fm = {}
+                righe = p.read_text(encoding="utf-8", errors="replace").splitlines()
+                if righe and righe[0].strip() == "---":
+                    for r in righe[1:]:
+                        if r.strip() == "---":
+                            break
+                        k, sep, v = r.partition(":")
+                        if sep:
+                            fm[k.strip()] = v.strip()
+                out[p.stem] = {"organizzazione": fm.get("organizzazione", ""), "email": fm.get("email", "")}
+            return out
+    return {}
+
+
+def _in_anagrafica(nome: str, anagrafica: dict[str, dict]) -> tuple[str, dict] | None:
+    """Persona dell'Anagrafica con lo stesso nome in qualunque rotazione delle parole ("Anna Zanni" = "Zanni Anna")."""
+    t = _chiave(nome).split()
+    rot = {" ".join(t[i:] + t[:i]) for i in range(len(t))}
+    for stem, info in anagrafica.items():
+        if _chiave(stem) in rot:
+            return stem, info
+    return None
+
+
+def avviso_brevi(presenze: dict) -> str:
+    """Avviso sui presenti da controllare ("" se nessuno): esclusi perché collegati meno di 2 minuti e (2.7.4)
+    riconosciuti solo dal nome digitato in Teams, da confermare."""
+    def fmt(s: int) -> str:
+        return f"{s} s" if s < 60 else f"{s // 60} min {s % 60} s"
+    out = []
+    if presenze.get("brevi"):
+        out.append("Esclusi dai presenti perché collegati meno di 2 minuti: "
+                   + ", ".join(f"{p['nome']} ({fmt(p['durata_s'])})" for p in presenze["brevi"]))
+    if presenze.get("da_nome"):
+        out.append("Riconosciuti solo dal nome (accesso Teams non verificato): " + ", ".join(presenze["da_nome"])
+                   + " — conferma che abbiano partecipato davvero")
+    return ". ".join(out)
+
+
+def parse_presenze_csv(csv_path: Path, anagrafica: dict[str, dict] | None = None) -> dict:
     """
     Legge un CSV presenze Teams e restituisce:
     {
@@ -111,8 +179,15 @@ def parse_presenze_csv(csv_path: Path) -> dict:
         "adm":   [{"nome": str, "email": str, "ruolo_teams": str}, ...],
         "sogei": [{"nome": str, "email": str}, ...],
         "altri": [{"nome": str, "email": str}, ...],
+        "brevi": [{"nome": str, "email": str, "durata_s": int}, ...],
     }
+    2.7.3: chi è rimasto collegato meno di SOGLIA_PRESENZA_S va in "brevi" (non è un presente); un partecipante con
+    dominio non riconosciuto (es. "(Non verificato)" senza email) che è nell'Anagrafica (anche a nome invertito) è
+    classificato con la sua organizzazione e il nome dell'Anagrafica. `anagrafica` = {stem: {organizzazione, email}};
+    None → quella del vault che contiene il CSV (anagrafica_del_vault).
     """
+    if anagrafica is None:
+        anagrafica = anagrafica_del_vault(csv_path)
     text = _decode_csv(csv_path)
     lines = text.splitlines()
 
@@ -122,6 +197,8 @@ def parse_presenze_csv(csv_path: Path) -> dict:
         "adm": [],
         "sogei": [],
         "altri": [],
+        "brevi": [],
+        "da_nome": [],
     }
 
     # Estrae il titolo dalla sezione 1. Riepilogo
@@ -176,7 +253,18 @@ def parse_presenze_csv(csv_path: Path) -> dict:
             continue
         seen_names.add(key)
 
+        durata = _durata_s(parts[3] if len(parts) > 3 else "")
+        if durata is not None and durata < SOGLIA_PRESENZA_S:
+            result["brevi"].append({"nome": nome, "email": email, "durata_s": durata})
+            continue
+
         org = _classify(email)
+        if org == "altro":
+            trovato = _in_anagrafica(nome, anagrafica)
+            o = trovato[1].get("organizzazione", "").strip().upper() if trovato else ""
+            if o in ("ADM", "SOGEI"):
+                nome, email, org = trovato[0], email or trovato[1].get("email", "").strip().lower(), o.lower()
+                result["da_nome"].append(nome)
         if org == "adm":
             result["adm"].append({"nome": nome, "email": email, "ruolo_teams": ruolo_teams})
         elif org == "sogei":

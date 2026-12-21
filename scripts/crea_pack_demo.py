@@ -384,7 +384,7 @@ def genera_vault(root: Path, oggi: date) -> None:
     s.write_text(s.read_text(encoding="utf-8").replace("\n\n[[ADM904-02]]\n", f"\n\n> ⚠️ Rinumerato il {it(g(-30))}: le attività "
                  "proseguono con il nuovo codice [[ADM904-02-0B]]. Riunioni e azioni qui sotto sono storiche.\n\n[[ADM904-02]]\n", 1), encoding="utf-8")
     sezione(s, "Decisioni chiave", [f"- {g(-30).isoformat()} — Rinumerato in [[ADM904-02-0B]]: le attività proseguono con il nuovo codice"])
-    # 7. In Verifica: disponibilità al collaudo ricevuta → scadenza tassativa, Da collaudare
+    # 7. Collaudo da pianificare (stato scritto In Verifica, lo avanza la regola): disponibilità al collaudo ricevuta → scadenza tassativa, Da collaudare
     s = scheda("ADM902-02-0B", "Sportello telematico per le dichiarazioni doganali degli zeppelin", "Vaporetti Clelia",
                "Sestante Ottavia", "Ancora Teodorico", "DDOC", "Eclisse Raimondo", "In Verifica", g(10), g(40),
                data_fine_analisi=g(-40).isoformat(),
@@ -546,6 +546,8 @@ def mappa_nomi() -> dict[str, str]:
             mappa[cognome.lower()] = fc
         if nome and "'" not in nome:
             mappa[f"{nome.replace(' ', '.')}.{cognome}".lower()] = f"{fn.replace(' ', '.')}.{fc}".lower()
+            if " " in nome:   # forma degli indirizzi ADM con più nomi attaccati: albertogiacomo.cognome
+                mappa[f"{nome.replace(' ', '')}.{cognome}".lower()] = f"{fn.replace(' ', '')}.{fc}".lower()
     for host in json.loads((REPO / "scripts" / "machines.json").read_text(encoding="utf-8"))["machines"]:
         mappa[host.lower()] = "PC-DEMO"   # es. il tooltip "solo sul master (<hostname>)" in azioni.py
     return mappa

@@ -206,7 +206,7 @@ def _proxy_irraggiungibile() -> bool:
 
 def _vault_in_git() -> bool:
     """True solo se la radice del vault è la radice di un repository git: un vault dentro un'altra cartella
-    versionata (es. pack scompattato in un repo) non deve far committare quel repo. Ciclone git il sync fa
+    versionata (es. pack scompattato in un repo) non deve far committare quel repo. Estuario git il sync fa
     solo il ricalcolo locale (spec fase 5 §4.3: versione web e pack autonomi)."""
     # Decide la presenza di `.git` nella radice, non l'esito di un comando git: un git rotto o assente dal PATH
     # deve fallire al pull come sempre, non far scattare il ricalcolo locale (che sugli slave è riservato al master).
@@ -303,9 +303,33 @@ def _restart() -> None:
     os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve())] + sys.argv[1:])
 
 
+def _copia_onedrive(passo: str) -> None:
+    """Allinea la copia OneDrive del vault (Desktop/PO VAULT: agente Copilot, web dell'ufficio) e ne aggiorna i testi
+    dei PDF (copia_onedrive.py). Sui PC senza copia non stampa nulla."""
+    import copia_onedrive
+    if copia_onedrive.trova_copia() is None:
+        return
+    print(f"\n{passo}. Copia OneDrive (Desktop/PO VAULT)...")
+    copia_onedrive.sincronizza(decidi=_decidi_cancellazioni)
+
+
+def _decidi_cancellazioni(spariti: list[str]) -> str:
+    """Troppi file spariti dalla copia OneDrive in un giro: decide l'utente. Flag da riga di comando, altrimenti domanda
+    in console; in esecuzione automatica (Task Scheduler, pulsante Sync delle app) restano in sospeso."""
+    if "--conferma-cancellazioni" in sys.argv[1:]:
+        return "cancella"
+    if "--ripristina-cancellazioni" in sys.argv[1:]:
+        return "ripristina"
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return "sospendi"
+    scelta = input(f"   [C] cancella anche dal vault ({len(spariti)} file) · [R] ripristina nella copia OneDrive · "
+                   "[Invio] lascia in sospeso: ").strip().lower()
+    return {"c": "cancella", "r": "ripristina"}.get(scelta, "sospendi")
+
+
 def _rigenera_docx_superati(pending: dict) -> None:
     """(master) Bozze il cui .md è più recente del .docx — tipicamente modificate dalla versione web, che non può
-    rigenerare Word — vengono rigenerate qui (DATA COMPILAZIONE = oggi, .msg rimosso e poi rigenerato dal sync)."""
+    rigenerare Word — vengono rigenerate qui (DATA COMPILAZIONE = oggi, sono bozze; .msg rimosso e poi rigenerato dal sync)."""
     try:
         import build_bozze
         import rigenera_resoconto
@@ -423,6 +447,9 @@ def main() -> None:
             out = (r.stdout or "").strip()
             print(f"   {out.splitlines()[-1] if out else 'OK'}")
 
+    if not push_only and not senza_git:
+        _copia_onedrive("1b")   # prima dell'archiviazione: i file prodotti nella copia (web, agente) entrano nel commit
+
     if not pull_only and not push_only:
         print("\n2. Archiviazione...")
         import archivia_inviati
@@ -442,6 +469,7 @@ def main() -> None:
             pending["file_bloccati"] = blocked
 
     if not pull_only and not senza_git:
+        _copia_onedrive("3b")   # gli spostamenti di archiviazione e le pagine rigenerate arrivano anche alla copia
         print("\n4. Commit e push delle modifiche locali...")
         if _git(["status", "--porcelain"]).stdout.strip():
             msg = " ".join(msg_args).strip()

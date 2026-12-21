@@ -48,6 +48,9 @@ def processa(idx: VaultIndex, r: Rilascio, data_iso_: str, fase_tab: str, files:
                 p = F.importa_presenze(e.path)
                 msg.append(f"{nome}: {len(p['adm'])} ADM, {len(p['sogei'])} SOGEI, {len(p['altri'])} altri; "
                            f"stub Anagrafica creati: {len(p['created'])}")
+                from parse_presenze import avviso_brevi
+                if avviso_brevi(p):
+                    msg.append(f"{nome}: {avviso_brevi(p)}")
             except Exception as ex:  # noqa: BLE001 — CSV illeggibile: salvato, Anagrafica intatta
                 msg.append(f"{nome}: salvato, ma non leggibile come presenze ({ex})")
     if trascritto:

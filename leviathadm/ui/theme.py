@@ -3,12 +3,12 @@ from nicegui import app, ui
 
 STATO_COLORS = {
     'Da Avviare': 'grey-8', 'Bozza': 'grey-8', 'Startup': 'indigo-8',
-    'In corso': 'blue-9', 'Analisi': 'blue-9', 'In Verifica': 'orange-9',
+    'In corso': 'blue-9', 'Analisi': 'blue-9', 'In Verifica': 'orange-9', 'Collaudo da pianificare': 'orange-9', 'In Collaudo': 'orange-10',
     'Collaudo': 'deep-orange-9', 'Concluso': 'green-8', 'Rinominato': 'grey-6',
 }
 
 # ordine del ciclo di vita (SCHEMA.md): usato per ordinare/filtrare per stato invece dell'alfabetico
-STATI_ORDINE = ['Da Avviare', 'Bozza', 'Startup', 'Analisi', 'In corso', 'In Verifica', 'Collaudo', 'Concluso', 'Rinominato']
+STATI_ORDINE = ['Da Avviare', 'Bozza', 'Startup', 'Analisi', 'In corso', 'In Verifica', 'Collaudo da pianificare', 'In Collaudo', 'Collaudo', 'Concluso', 'Rinominato']
 
 
 def rango_stato(stato: str) -> int:

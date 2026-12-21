@@ -92,7 +92,7 @@ def _lancia(azione: A.Azione, cmd: list[str], rilascio, pannello, bottone, dopo:
 def pulsante_azione(azione: A.Azione, ctx_base: dict | None = None, *, rilascio: str | None = None,
                     files_rilascio: Callable[[str], list[Path]] | None = None, props: str = 'dense outline',
                     ctx_fn: Callable[[], dict | None] | None = None,
-                    dopo: Callable[[int, ui.log], None] | None = None):
+                    dopo: Callable[[int, ui.log], None] | None = None, titolo: str | None = None):
     """Pulsante che esegue un'azione del catalogo: disabilitato con il motivo se non disponibile; dialogo
     dei campi se l'azione ne ha; conferma o anteprima (due passi); pannello con l'output.
     ctx_fn: calcola il contesto al clic (dialoghi dedicati); None da ctx_fn = non eseguire."""
@@ -174,7 +174,7 @@ def pulsante_azione(azione: A.Azione, ctx_base: dict | None = None, *, rilascio:
                 ui.button('Annulla', on_click=f.close).props('flat')
         f.open()
 
-    bottone = ui.button(azione.titolo, on_click=al_clic).props(props)
+    bottone = ui.button(titolo or azione.titolo, on_click=al_clic).props(props)
     if motivo:
         bottone.disable()
         bottone.tooltip(motivo)

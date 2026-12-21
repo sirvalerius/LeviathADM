@@ -90,8 +90,10 @@ CATALOGO: dict[str, Azione] = {a.id: a for a in [
                    "--durata", "{durata}", "--organizzatore", "{organizzatore}", "{+alternative:--alternativa}"), ricarica=("*.eml",)),
     _az(id="convocazione_collaudo", titolo="Convocazione collaudo", descrizione=".eml con invito, PDF piano di test, Verbale", ambito="Collaudo",
         argomenti=(str(S / "leviathadm_cli.py"), "convocazione-collaudo", "{codice}", "--data", "{data}", "--ora", "{ora}",
-                   "--durata", "{durata}", "--organizzatore", "{organizzatore}", "--pdf", "{pdf}", "--documento", "{documento}", "{+verifiche:--verifica}"),
-        ricarica=("*.eml", "* - 20* Verbale di Collaudo.md")),
+                   "--durata", "{durata}", "--organizzatore", "{organizzatore}", "--pdf", "{pdf}", "--documento", "{documento}", "{+verifiche:--verifica}",
+                   "--verifiche-libere",                        # 2.7.5: nell'app la lista la vede e la corregge l'utente
+                   "{+ics:}"),                                   # ics: [] o ["--ics"] (invito .ics col PDF, 2.7.0)
+        ricarica=("*.eml", "*.ics", "* - 20* Verbale di Collaudo.md")),
     _az(id="mail_resoconto", titolo="Genera mail resoconto", descrizione="bozza .msg del resoconto (Outlook)", ambito="rilascio",
         argomenti=(str(S / "genera_mail_resoconto.py"), "{resoconto}", "{+allegati:}"), richiede=frozenset({"outlook"}),
         campi=(Campo("resoconto", "Resoconto (bozza)", "file_rilascio", pattern_file="* - 20* Resoconto *.md"),

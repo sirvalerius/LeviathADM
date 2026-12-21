@@ -37,6 +37,7 @@ Selftest della logica data:  python scripts/genera_convocazione.py selftest
 """
 from __future__ import annotations
 
+import base64
 import re
 import sys
 import uuid
@@ -133,13 +134,15 @@ def riallinea_cambio_data(out_dir: Path, codice: str, fm: dict, data: date, oggi
     effettiva = _parse_date(fm.get("data_collaudo_effettiva", ""))
     svolto = lambda d: effettiva is not None or (d is not None and d < oggi)   # noqa: E731
     out = {"bozza_eliminata": None, "verbale_rinominato": None}
-    nuovo_eml = f"{codice} - {data:%Y%m%d} Convocazione Collaudo.eml"
-    for p in sorted(out_dir.glob(f"{codice} - ???????? Convocazione Collaudo.eml")):
-        d = _data_nel_nome(p, codice)
-        if p.name == nuovo_eml or d is None or svolto(d):
-            continue
-        p.unlink()
-        out["bozza_eliminata"] = p.name
+    nuovo = f"{codice} - {data:%Y%m%d} Convocazione Collaudo"
+    for ext in (".eml", ".ics"):                     # .ics: invito da solo (2.7.0)
+        for p in sorted(out_dir.glob(f"{codice} - ???????? Convocazione Collaudo{ext}")):
+            d = _data_nel_nome(p, codice)
+            if p.name == nuovo + ext or d is None or svolto(d):
+                continue
+            p.unlink()
+            if ext == ".eml":
+                out["bozza_eliminata"] = p.name
     nuovo_v = out_dir / f"{codice} - {data:%Y%m%d} Verbale di Collaudo.md"
     if nuovo_v.exists():
         return out
@@ -170,9 +173,10 @@ def _fmt_giorno(d: date) -> str:
 # ── destinatari dalla scheda ─────────────────────────────────────────────────
 
 def _recipients(codice: str) -> tuple[str, list[str]]:
-    """(To, Cc) dai ruoli della scheda: To = RA (o referente business), Cc = resto.
-    Esclude il PM (mittente)."""
-    _, text = read_release(codice)
+    """(To, Cc) dal team di progetto: To = RA (o referente business), Cc = RA/RP/RB restanti e il referente SOGEI
+    (`referente_sogei`; dal 2.7.7 non il resto della riga **SOGEI:**, che si riempie con le presenze delle riunioni: gli
+    altri li invita SOGEI). Esclude il PM (mittente)."""
+    fm, text = read_release(codice)
     team = team_from_release(text)
     avvisa_email_mancanti(team)
     pm_emails = {get_email(n) for n in team.get("PM", [])}
@@ -183,12 +187,12 @@ def _recipients(codice: str) -> tuple[str, list[str]]:
     to_pool = emails("RA") or emails("RB")
     to = next((e for e in to_pool if "[" not in e and e not in pm_emails), "")
 
+    sogei = fm.get("referente_sogei", "").strip()
     cc: list[str] = []
-    for role in ("RA", "RP", "RB", "SOGEI"):
-        for e in emails(role):
-            if "[" in e or e in pm_emails or e == to or e in cc:
-                continue
-            cc.append(e)
+    for e in emails("RA") + emails("RP") + emails("RB") + ([get_email(sogei)] if sogei else []):
+        if "[" in e or e in pm_emails or e == to or e in cc:
+            continue
+        cc.append(e)
     return to, cc
 
 
@@ -232,7 +236,10 @@ def _ics_fold(line: str) -> str:
 
 def _build_ics(codice: str, descrizione: str, d: date, ora: str,
                body: str, organizer: str, to: str, cc: list[str],
-               tipo: str = "collaudo", durata_min: int = 60) -> bytes:
+               tipo: str = "collaudo", durata_min: int = 60,
+               allegato: tuple[str, bytes] | None = None) -> bytes:
+    """allegato = (nome, byte): file incorporato nell'invito (ATTACH binario in base64, forma che Outlook classico
+    scrive e rilegge negli .ics), per l'invito .ics da aprire da solo (2.7.0)."""
     hh, mm = (int(x) for x in ora.split(":"))
     start_dt = datetime(d.year, d.month, d.day, hh, mm)
     end_dt = start_dt + timedelta(minutes=durata_min)
@@ -257,6 +264,10 @@ def _build_ics(codice: str, descrizione: str, d: date, ora: str,
     for em in ([to] + cc):
         if em and "[" not in em:
             lines.append(f"ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{em}")
+    if allegato:
+        nome, dati = allegato
+        lines.append(f'ATTACH;FMTTYPE=application/pdf;ENCODING=BASE64;VALUE=BINARY;X-FILENAME="{nome}":'
+                     + base64.b64encode(dati).decode("ascii"))
     lines += ["STATUS:CONFIRMED", "SEQUENCE:0", "TRANSP:OPAQUE", "END:VEVENT", "END:VCALENDAR"]
     return ("\r\n".join(_ics_fold(ln) for ln in lines) + "\r\n").encode("utf-8")
 
@@ -394,8 +405,11 @@ def genera_convocazione_collaudo(
     durata_min: int = 60,
     organizer: str | None = None,
     out_dir: Path | None = None,
+    ics: bool = False,
 ) -> dict:
-    """Genera la convocazione collaudo: una .eml che è essa stessa l'invito
+    """ics=True (2.7.0): anche `<stem>.ics`, l'invito da solo con lo stesso testo e il PDF incorporato; senza, un .ics
+    rimasto da una generazione precedente con la stessa data viene tolto (resterebbe superato).
+    Genera la convocazione collaudo: una .eml che è essa stessa l'invito
     (invito calendario incorporato come parte text/calendar; method=REQUEST +
     allegato invite.ics), col PDF del piano di test, e la scheda Verbale di
     Collaudo. Basta aprire la .eml e inviarla.
@@ -428,10 +442,18 @@ def genera_convocazione_collaudo(
         body, organizer, to, cc, calendar=cal,
         attachment=attachment, attachment_name=f"{documento_analisi} - Piano di Test.pdf"))
 
+    ics_path = out_dir / f"{stem}.ics"
+    if ics:
+        nome_pdf = f"{documento_analisi} - Piano di Test.pdf"
+        ics_path.write_bytes(_build_ics(codice, descrizione, data, ora, body, organizer, to, cc, tipo="collaudo",
+                                        durata_min=durata_min, allegato=(nome_pdf, Path(attachment).read_bytes())))
+    elif ics_path.exists():
+        ics_path.unlink()
+
     # scheda di collaudo da compilare durante il collaudo
     verbale_path = genera_pagina_collaudo(codice, verifiche, documento_analisi, data, out_dir)
 
-    return {"eml": eml_path, "verbale": verbale_path,
+    return {"eml": eml_path, "ics": ics_path if ics else None, "verbale": verbale_path,
             "data": data, "to": to, "cc": cc, **riallineo}
 
 
@@ -480,13 +502,6 @@ def genera_convocazione_startup(
     fm, _ = read_release(codice)
     descrizione = fm.get("descrizione_rilascio", codice)
     to, cc = _recipients(codice)
-    # Alla startup la riga SOGEI della scheda è spesso ancora "[da completare]":
-    # includo il referente SOGEI dal frontmatter, se l'email è nota.
-    sogei = fm.get("referente_sogei", "").strip()
-    if sogei:
-        em = get_email(sogei)
-        if "[" not in em and em != to and em not in cc:
-            cc.append(em)
     body = _build_body_startup(codice, fm, data, ora, alternative or [])
     out_dir = out_dir or (VAULT / "PO 2026" / codice)
     stem = f"{codice} - {data:%Y%m%d} Convocazione Startup"

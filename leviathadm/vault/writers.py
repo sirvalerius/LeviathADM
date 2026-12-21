@@ -217,7 +217,7 @@ def riporta_in_bozza(md_path: Path, scheda_path: Path) -> Path:
 
 
 def rigenera_docx(md_path: Path, expected_mtime_ns: int) -> tuple[Path, int]:
-    """Identico a scripts/rigenera_resoconto.py: forza DATA COMPILAZIONE a oggi, genera il .docx,
+    """Identico a scripts/rigenera_resoconto.py: DATA COMPILAZIONE a oggi (bozza), genera il .docx,
     rimuove il .msg obsoleto (il sync lo rigenera)."""
     _guardia(md_path, expected_mtime_ns)
     if md_path.parent.name == "inviati":
@@ -227,10 +227,10 @@ def rigenera_docx(md_path: Path, expected_mtime_ns: int) -> tuple[Path, int]:
     if not {"RIUNIONE", "OBIETTIVO"} <= headings:
         raise ValueError("resoconto senza le sezioni ## RIUNIONE/OBIETTIVO (export docx2md?): "
                          "il .docx generato sarebbe vuoto")
-    from rigenera_resoconto import parse_resoconto_md, _forza_data_compilazione_oggi
+    from rigenera_resoconto import parse_resoconto_md, imposta_data_compilazione
     from fill_template import fill_resoconto
     data = parse_resoconto_md(md_path)
-    _forza_data_compilazione_oggi(md_path, data)
+    imposta_data_compilazione(md_path, data)
     out = fill_resoconto(data, md_path.with_suffix(".docx"))
     msg = md_path.with_suffix(".msg")
     if msg.exists():

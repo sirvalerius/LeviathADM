@@ -4,8 +4,10 @@ Parsa il resoconto markdown (frontmatter, tabelle OBIETTIVO/PARTECIPANTI,
 sezioni testuali) e riempie il template Word con fill_template.fill_resoconto,
 salvando il .docx accanto al .md con lo stesso nome.
 
-La DATA COMPILAZIONE è sempre la data di esecuzione di questa routine (oggi):
-viene forzata a oggi nel .docx e riallineata nel .md (frontmatter + tabella).
+La DATA COMPILAZIONE di una bozza è la data di esecuzione di questa routine (oggi),
+scritta nel .docx e riallineata nel .md (frontmatter + tabella). Un resoconto già
+inviato (inviato: true, o in inviati/) conserva invece la data esistente (dal 2.4.2):
+un atto approvato non può risultare compilato dopo l'approvazione.
 
 Uso:
     python scripts/rigenera_resoconto.py "<percorso resoconto.md>" [...]
@@ -170,9 +172,22 @@ def parse_resoconto_md(md_path: Path) -> dict:
     }
 
 
-def _forza_data_compilazione_oggi(md_path: Path, data: dict) -> None:
-    """La data di compilazione è la data di esecuzione della routine: la forza a
-    oggi nel dict (per il .docx) e nel .md (frontmatter ISO + tabella RESOCONTO)."""
+def _gia_inviato(md_path: Path) -> bool:
+    """inviato: true nel frontmatter, oppure file archiviato in inviati/."""
+    if md_path.parent.name == "inviati":
+        return True
+    m = re.match(r"^---[ \t]*\n(.*?)\n---", md_path.read_text(encoding="utf-8"), re.DOTALL)
+    return bool(m and re.search(r"(?m)^inviato:[ \t]*true[ \t]*$", m.group(1)))
+
+
+def imposta_data_compilazione(md_path: Path, data: dict) -> None:
+    """Bozza: data di compilazione = oggi, nel dict (per il .docx) e nel .md (frontmatter ISO + tabella RESOCONTO).
+    Resoconto già inviato: conserva la data del .md (frontmatter) e lascia il file com'è (dal 2.4.2)."""
+    if _gia_inviato(md_path):
+        m = re.search(r"(?m)^data_compilazione:[ \t]*(\d{4})-(\d{2})-(\d{2})", md_path.read_text(encoding="utf-8"))
+        if m:
+            data["data_compilazione"] = f"{m.group(3)}/{m.group(2)}/{m.group(1)}"
+        return
     oggi_it = date.today().strftime("%d/%m/%Y")
     data["data_compilazione"] = oggi_it
     text = md_path.read_text(encoding="utf-8")
@@ -183,11 +198,14 @@ def _forza_data_compilazione_oggi(md_path: Path, data: dict) -> None:
     md_path.write_text(text, encoding="utf-8")
 
 
+_forza_data_compilazione_oggi = imposta_data_compilazione   # nome storico (writers, sync)
+
+
 def rigenera(md_path: Path) -> Path:
-    """Rigenera il .docx dal .md (DATA COMPILAZIONE = oggi) e rimuove il .msg obsoleto, che il sync rigenera.
+    """Rigenera il .docx dal .md (DATA COMPILAZIONE = oggi per le bozze, conservata se già inviato) e rimuove il .msg obsoleto, che il sync rigenera.
     Usata dalla CLI, da LeviathADM e dal sync del master per i .docx superati (md modificato dopo il docx)."""
     data = parse_resoconto_md(md_path)
-    _forza_data_compilazione_oggi(md_path, data)
+    imposta_data_compilazione(md_path, data)
     out = fill_resoconto(data, md_path.with_suffix(".docx"))
     eml = md_path.with_suffix(".msg")
     if eml.exists():

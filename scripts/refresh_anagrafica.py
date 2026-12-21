@@ -144,12 +144,12 @@ def delete_file(path: Path, reason: str) -> None:
 
 DUPLICATES_TO_REMOVE = {
     # nome_file_da_eliminare: nome_file_canonico_da_tenere
-    "Cassiopea Quadrante": "Quadrante Cassiopea",
+    "Ersilia Scirocco": "Scirocco Ersilia",
 }
 
 # File che devono avere un'org specifica (override)
 ORG_OVERRIDES = {
-    "Vortice Ortensio": "SOGEI",
+    "Burrasca Sigismonda": "SOGEI",
 }
 
 

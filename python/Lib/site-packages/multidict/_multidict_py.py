@@ -70,12 +70,21 @@ _FREE_THREADED = hasattr(sys, "_is_gil_enabled") and not sys._is_gil_enabled()
 _VERSION_LOCK = threading.Lock()
 
 
+def _proxy_target(arg: _T) -> "_T | MultiDict[Any]":
+    """Return a proxy's target, else `arg` itself.
+
+    Read once, before locking: a concurrent proxy.__init__() may retarget
+    the proxy, and reading it again in the body would reach a multidict
+    whose lock is not held, or take that lock out of `_PairLock` order."""
+    if isinstance(arg, MultiDictProxy):
+        return arg._md
+    return arg
+
+
 def _other_lock(arg: object) -> "threading.RLock | None":
     """Return the RLock backing `arg`, if it's a multidict, one of our
     own views over one, or an iterator over one, that we don't already
     own."""
-    if isinstance(arg, MultiDictProxy):
-        return arg._md._lock
     if isinstance(arg, MultiDict):
         return arg._lock
     if isinstance(arg, (_ItemsView, _KeysView, _ValuesView)):
@@ -146,7 +155,8 @@ def _locked_pair_always(fn: _F) -> _F:
     for the same reason `_locked_pair` does."""
 
     @functools.wraps(fn)
-    def wrapper(self: Any, arg: Any = None, *args: Any, **kwargs: Any) -> Any:  # type: ignore[misc]
+    def wrapper(self: Any, arg: Any = sentinel, /, *args: Any, **kwargs: Any) -> Any:  # type: ignore[misc]
+        arg = _proxy_target(arg)
         with _PairLock(self._lock, _other_lock(arg)):
             return fn(self, arg, *args, **kwargs)
 
@@ -191,7 +201,15 @@ def _locked_md_pair(fn: _F) -> _F:
 
     @functools.wraps(fn)
     def wrapper(self: Any, other: Any = None, *args: Any, **kwargs: Any) -> Any:  # type: ignore[misc]
-        with _PairLock(self._md._lock, _other_lock(other)):
+        if isinstance(other, MultiDictProxy):
+            # What iterating the proxy yields, from the target read once;
+            # keys() may return anything, so lock the target itself.
+            md = other._md
+            other = md.keys()
+            lock: threading.RLock | None = md._lock
+        else:
+            lock = _other_lock(other)
+        with _PairLock(self._md._lock, lock):
             return fn(self, other, *args, **kwargs)
 
     return cast(_F, wrapper)
@@ -235,16 +253,20 @@ class _ViewBase(Generic[_V]):
 class _ItemsView(_ViewBase[_V], ItemsView[str, _V]):
     @_locked_md
     def __contains__(self, item: object) -> bool:
-        if not isinstance(item, (tuple, list)) or len(item) != 2:
+        if isinstance(item, dict):
+            return False  # a dict is no pair, as for dict views
+        try:
+            if len(item) != 2:  # type: ignore[arg-type]
+                return False
+        except TypeError:
             return False
-        key, value = item
+        key, value = item[0], item[1]  # type: ignore[index]
         try:
             identity = self._md._identity(key)
         except TypeError:
             return False
-        hash_ = hash(identity) & MAXSIZE
-        for slot, idx, e in self._md._keys.iter_hash(hash_):
-            if e.identity == identity and value == e.value:
+        for e_value in self._md._keys.values(hash(identity) & MAXSIZE, identity):
+            if e_value is value or e_value == value:
                 return True
         return False
 
@@ -289,16 +311,6 @@ class _ItemsView(_ViewBase[_V], ItemsView[str, _V]):
         except TypeError:
             return None
 
-    def _tmp_set(self, it: Iterable[_T]) -> set[tuple[str, _V]]:
-        tmp = set()
-        for arg in it:
-            item = self._parse_item(arg)
-            if item is None:
-                continue
-            else:
-                tmp.add((item[1], item[3]))
-        return tmp
-
     @_locked_md_pair
     def __and__(self, other: Iterable[Any]) -> set[tuple[str, _V]]:  # type: ignore[misc]
         ret = set()
@@ -312,13 +324,16 @@ class _ItemsView(_ViewBase[_V], ItemsView[str, _V]):
                 continue
             hash_, identity, key, value = item
             matches = []
+            keys = self._md._keys
             last = -1
-            for slot, idx, e in self._md._keys.iter_hash(hash_):
+            for slot, idx, e in keys.iter_hash(hash_):
                 if idx > last and e.identity == identity:
                     matches.append((e.key, e.value))
                     last = idx
+                    if not keys.maybe_dups:
+                        break  # the key's only entry
             for e_key, e_value in matches:
-                if e_value == value:
+                if e_value is value or e_value == value:
                     ret.add((e_key, e_value))
         return ret
 
@@ -334,92 +349,131 @@ class _ItemsView(_ViewBase[_V], ItemsView[str, _V]):
             if item is None:
                 continue
             hash_, identity, key, value = item
-            for slot, idx, e in self._md._keys.iter_hash(hash_):
-                if e.identity == identity and e.value == value:
+            for e_value in self._md._keys.values(hash_, identity):
+                if e_value is value or e_value == value:
                     ret.add(arg)
                     break
         return ret
 
+    def _setop(
+        self, it: Iterable[_T], reflected: bool, pop: bool, add_unmatched: bool
+    ) -> set[tuple[str, _V] | _T]:
+        # `|`, `-` and `^` compare as dict views do: the left operand's items
+        # go into an index, so their __eq__() runs first, and the right
+        # operand's are looked up in it, by hash.  A found item leaves the
+        # index for `-` and `^`; one not found joins the result for `|` and
+        # `^`, after the left operand's items, as a set built from them gets
+        # them.  An item of other that is not a pair matches nothing.
+        ret: set[tuple[str, _V] | _T] = set()
+        index: dict[tuple[str, object], Any] = {}
+        extra: dict[int, list[Any]] = {}  # id(first item) -> more under its lookup
+        matched: set[tuple[str, object]] = set()  # `^` takes the right as a set
+        unmatched: list[Any] = []
+        add_unmatched_item = unmatched.append if pop else ret.add
+
+        def add(lookup: tuple[str, object], item: Any) -> None:
+            first = index.setdefault(lookup, item)
+            if not pop:
+                ret.add(item)  # nothing leaves the index of `|`
+            elif first is not item:
+                extra.setdefault(id(first), []).append(item)
+
+        def found(lookup: tuple[str, object]) -> bool:
+            if not pop:
+                return lookup in index
+            first = index.pop(lookup, sentinel)
+            if first is sentinel:
+                return lookup in matched
+            if extra:
+                extra.pop(id(first), None)
+            if add_unmatched:
+                matched.add(lookup)
+            return True
+
+        if reflected:
+            for arg in it:
+                item = self._parse_item(arg)
+                if item is None:
+                    ret.add(arg)
+                else:
+                    add((item[1], item[3]), arg)
+        else:
+            for e in self._entries():
+                add((e.identity, e.value), (self._md._key(e.key), e.value))
+        if reflected:
+            for e in self._entries():
+                if not found((e.identity, e.value)) and add_unmatched:
+                    add_unmatched_item((self._md._key(e.key), e.value))
+        else:
+            for arg in it:
+                item = self._parse_item(arg)
+                if item is None or not found((item[1], item[3])):
+                    if add_unmatched:
+                        add_unmatched_item(arg)
+        if pop:
+            ret.update(index.values())
+            for items in extra.values():
+                ret.update(items)
+        ret.update(unmatched)
+        return ret
+
+    def _entries(self) -> "Iterator[_Entry[_V]]":
+        md = self._md
+        version = md._version
+        for e in md._keys.iter_entries():
+            yield e
+            if md._version != version:
+                raise RuntimeError("Dictionary changed during iteration")
+
     @_locked_md_pair
     def __or__(self, other: Iterable[_T]) -> set[tuple[str, _V] | _T]:
-        ret: set[tuple[str, _V] | _T] = set(self)
         try:
             it = iter(other)
         except TypeError:
             return NotImplemented
-        for arg in it:
-            item: tuple[int, str, str, _V] | None = self._parse_item(arg)
-            if item is None:
-                ret.add(arg)
-                continue
-            hash_, identity, key, value = item
-            for slot, idx, e in self._md._keys.iter_hash(hash_):
-                if e.identity == identity and e.value == value:  # pragma: no branch
-                    break
-            else:
-                ret.add(arg)
-        return ret
+        return self._setop(it, False, False, True)
 
     @_locked_md_pair
     def __ror__(self, other: Iterable[_T]) -> set[tuple[str, _V] | _T]:
         try:
-            ret: set[tuple[str, _V] | _T] = set(other)
+            it = iter(other)
         except TypeError:
             return NotImplemented
-        tmp = self._tmp_set(ret)
-
-        for e in self._md._keys.iter_entries():
-            if (e.identity, e.value) not in tmp:
-                ret.add((e.key, e.value))
-        return ret
+        return self._setop(it, True, False, True)
 
     @_locked_md_pair
     def __sub__(self, other: Iterable[_T]) -> set[tuple[str, _V] | _T]:
-        ret: set[tuple[str, _V] | _T] = set()
         try:
             it = iter(other)
         except TypeError:
             return NotImplemented
-        tmp = self._tmp_set(it)
-
-        for e in self._md._keys.iter_entries():
-            if (e.identity, e.value) not in tmp:
-                ret.add((e.key, e.value))
-
-        return ret
+        return self._setop(it, False, True, False)
 
     @_locked_md_pair
     def __rsub__(self, other: Iterable[_T]) -> set[_T]:
-        ret: set[_T] = set()
         try:
             it = iter(other)
         except TypeError:
             return NotImplemented
-        for arg in it:
-            item = self._parse_item(arg)
-            if item is None:
-                ret.add(arg)
-                continue
-
-            hash_, identity, key, value = item
-            for slot, idx, e in self._md._keys.iter_hash(hash_):
-                if e.identity == identity and e.value == value:  # pragma: no branch
-                    break
-            else:
-                ret.add(arg)
-        return ret
+        # only other's items survive
+        return cast(set[_T], self._setop(it, True, True, False))
 
     @_locked_md_pair
     def __xor__(self, other: Iterable[_T]) -> set[tuple[str, _V] | _T]:
+        # as dict views do, other's items are deduplicated first
         try:
             rgt = set(other)
         except TypeError:
             return NotImplemented
-        ret: set[tuple[str, _V] | _T] = self - rgt
-        ret |= rgt - self
-        return ret
+        return self._setop(rgt, False, True, True)
 
-    __rxor__ = __xor__
+    @_locked_md_pair
+    def __rxor__(self, other: Iterable[_T]) -> set[tuple[str, _V] | _T]:
+        try:
+            rgt = set(other)
+        except TypeError:
+            return NotImplemented
+        return self._setop(rgt, True, True, True)
 
     @_locked_md_pair
     def isdisjoint(self, other: Iterable[tuple[str, _V]]) -> bool:
@@ -429,8 +483,8 @@ class _ItemsView(_ViewBase[_V], ItemsView[str, _V]):
                 continue
 
             hash_, identity, key, value = item
-            for slot, idx, e in self._md._keys.iter_hash(hash_):
-                if e.identity == identity and e.value == value:  # pragma: no branch
+            for e_value in self._md._keys.values(hash_, identity):
+                if e_value is value or e_value == value:  # pragma: no branch
                     return False
         return True
 
@@ -439,7 +493,7 @@ class _ValuesView(_ViewBase[_V], ValuesView[_V]):
     @_locked_md
     def __contains__(self, value: object) -> bool:
         for e in self._md._keys.iter_entries():
-            if e.value == value:
+            if e.value is value or e.value == value:
                 return True
         return False
 
@@ -610,15 +664,14 @@ class _KeysView(_ViewBase[_V], KeysView[str]):
 
     @_locked_md_pair
     def __rsub__(self, other: Iterable[_T]) -> set[_T]:
+        ret: set[_T] = set()
         try:
-            ret: set[_T] = set(other)
+            it = iter(other)
         except TypeError:
             return NotImplemented
-        for key in other:
-            if not isinstance(key, str):
-                continue
-            if key in self._md:
-                ret.discard(key)
+        for key in it:
+            if not isinstance(key, str) or key not in self._md:
+                ret.add(key)
         return ret
 
     @_locked_md_pair
@@ -654,7 +707,9 @@ class _CSMixin:
             return key
         if isinstance(key, str):
             return str.__str__(key)
-        raise TypeError("MultiDict keys should be either str or subclasses of str")
+        raise TypeError(
+            f"{type(self).__name__} keys should be either str or subclasses of str"
+        )
 
 
 class _CIMixin:
@@ -680,7 +735,9 @@ class _CIMixin:
             # never a subclass's own lower()
             return str.lower(key)
         else:
-            raise TypeError("MultiDict keys should be either str or subclasses of str")
+            raise TypeError(
+                f"{type(self).__name__} keys should be either str or subclasses of str"
+            )
 
 
 def estimate_log2_keysize(n: int) -> int:
@@ -854,15 +911,44 @@ class _HtKeys(Generic[_V]):
         entries = self.entries
         i = hash_ & mask
         perturb = hash_
-        ix = indices[i]
-        while ix != -1:
+        while True:
+            # No eval breaker between reading a slot and its entry, so a
+            # finalizer the walk lets run cannot delete the entry in between.
+            ix = indices[i]
+            if ix == -1:
+                return
             if ix != -2:
                 e = entries[ix]
                 if e.hash == hash_:
                     yield i, ix, e
             perturb >>= 5
             i = (i * 5 + perturb + 1) & mask
+
+    def values(self, hash_: int, identity: str) -> list[_V]:
+        # A list, so that comparing the values, which can run __eq__() and
+        # mutate the multidict, happens after the walk.  Equal keys are first
+        # reached in insertion order; see getall().  As in iter_hash(), no
+        # eval breaker between reading a slot and its entry.
+        res: list[_V] = []
+        mask = self.mask
+        indices = self.indices
+        entries = self.entries
+        i = hash_ & mask
+        perturb = hash_
+        last = -1
+        while True:
             ix = indices[i]
+            if ix == -1:
+                return res
+            if ix > last:  # also skips -2, a deleted slot
+                e = entries[ix]
+                if e is not None and e.hash == hash_ and e.identity == identity:
+                    res.append(e.value)
+                    last = ix
+                    if not self.maybe_dups:
+                        return res  # the key's only entry
+            perturb >>= 5
+            i = (i * 5 + perturb + 1) & mask
 
     def del_idx(self, hash_: int, idx: int) -> None:
         mask = self.mask
@@ -938,16 +1024,11 @@ class MultiDict(_CSMixin, MutableMultiMapping[_V]):
         return self
 
     @_locked_pair_always
-    def __init__(self, arg: MDArg[_V] = None, /, **kwargs: _V):
+    def __init__(self, arg: MDArg[_V] | _SENTINEL = sentinel, /, **kwargs: _V):
         self._incr_version()
         if not kwargs:
-            md = None
-            if isinstance(arg, MultiDictProxy):
-                md = arg._md
-            elif isinstance(arg, MultiDict):
-                md = arg
-            if md is not None and md._ci is self._ci:
-                self._from_md(md)
+            if isinstance(arg, MultiDict) and arg._ci is self._ci:
+                self._from_md(arg)
                 return
 
         it = self._parse_args(arg, kwargs)
@@ -1047,26 +1128,33 @@ class MultiDict(_CSMixin, MutableMultiMapping[_V]):
         """Return a new view of the dictionary's values."""
         return _ValuesView(self)
 
-    @_locked_pair
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Mapping):
             return NotImplemented
         if isinstance(other, MultiDictProxy):
+            # Read once and compared with no lock held, so that `==` both
+            # locks the target and dispatches to its class's __eq__().
             return self == other._md
+        return self._eq(other)
+
+    @_locked_pair
+    def _eq(self, other: Mapping[str, object]) -> bool:
         if isinstance(other, MultiDict):
             lft = self._keys
             rht = other._keys
             if self._used != other._used:
                 return False
             for e1, e2 in zip(lft.iter_entries(), rht.iter_entries()):
-                if e1.identity != e2.identity or e1.value != e2.value:
+                if e1.identity != e2.identity or (
+                    e1.value is not e2.value and e1.value != e2.value
+                ):
                     return False
             return True
         if self._used != len(other):
             return False
         for k, v in self.items():
             nv = other.get(k, sentinel)
-            if v != nv:
+            if v is not nv and v != nv:
                 return False
         return True
 
@@ -1132,7 +1220,7 @@ class MultiDict(_CSMixin, MutableMultiMapping[_V]):
     __copy__ = copy
 
     @_locked_pair_always
-    def extend(self, arg: MDArg[_V] = None, /, **kwargs: _V) -> None:
+    def extend(self, arg: MDArg[_V] | _SENTINEL = sentinel, /, **kwargs: _V) -> None:
         """Extend current MultiDict with more values.
 
         This method must be used instead of update.
@@ -1143,18 +1231,13 @@ class MultiDict(_CSMixin, MutableMultiMapping[_V]):
 
     def _parse_args(
         self,
-        arg: MDArg[_V],
+        arg: MDArg[_V] | _SENTINEL,
         kwargs: Mapping[str, _V],
     ) -> Iterator[int | _Entry[_V]]:
         identity_func = self._identity
-        if isinstance(arg, MultiDictProxy):
-            if arg._md is self:
-                arg = [(e.key, e.value) for e in self._keys.iter_entries()]
-        elif arg is self:
+        if arg is self:
             arg = [(e.key, e.value) for e in self._keys.iter_entries()]
-        if arg:
-            if isinstance(arg, MultiDictProxy):
-                arg = arg._md
+        if arg is not sentinel:
             if isinstance(arg, MultiDict):
                 yield len(arg) + len(kwargs)
                 if self._ci is not arg._ci:
@@ -1234,18 +1317,25 @@ class MultiDict(_CSMixin, MutableMultiMapping[_V]):
         # See __delitem__()
         removed: list[object] = []
 
-        for slot, idx, e in self._keys.iter_hash(hash_):
+        for keys, slot, idx, e in self._walk(hash_):
             if e.identity == identity:  # pragma: no branch
                 if not found:
-                    removed.append((e.key, e.value))
+                    old = (e.key, e.value)
+                    if (  # see _del_at()
+                        keys is not self._keys
+                        or keys.indices[slot] != idx
+                        or keys.entries[idx] is not e
+                    ):
+                        continue
                     e.key = key
                     e.value = value
                     e.hash = hash_ | HASH_MARK
                     found = True
+                    removed.append(old)
                     self._incr_version()
                 elif not (e.hash & HASH_MARK):  # pragma: no branch
-                    self._del_at(slot, idx)
-                    removed.append(e)
+                    if self._del_at(keys, slot, idx, e):
+                        removed.append(e)
                 if not self._keys.maybe_dups:
                     break  # the key's only entry
 
@@ -1261,11 +1351,10 @@ class MultiDict(_CSMixin, MutableMultiMapping[_V]):
         # Holds the removed pairs until every match is gone: their
         # finalizers must not run, and add a match, mid-scan.
         removed = []
-        for slot, idx, e in self._keys.iter_hash(hash_):
-            if e.identity == identity:  # pragma: no branch
-                self._del_at(slot, idx)
+        for keys, slot, idx, e in self._walk(hash_):
+            if e.identity == identity and self._del_at(keys, slot, idx, e):
                 removed.append(e)
-                if not self._keys.maybe_dups:
+                if not keys.maybe_dups:
                     break  # the key's only entry
         if not removed:
             raise KeyError(key)
@@ -1307,16 +1396,18 @@ class MultiDict(_CSMixin, MutableMultiMapping[_V]):
         """
         identity = self._identity(key)
         hash_ = hash(identity) & MAXSIZE
-        for slot, idx, e in self._keys.iter_hash(hash_):
-            if e.identity == identity:  # pragma: no branch
-                value = e.value
-                self._del_at(slot, idx)
-                self._incr_version()
-                return value
-        if default is sentinel:
-            raise KeyError(key)
+        for keys, slot, idx, e in self._walk(hash_):
+            if e.identity == identity and self._del_at(keys, slot, idx, e):
+                break
         else:
+            if default is sentinel:
+                raise KeyError(key)
             return default
+        # Not held past `e`: the finalizer of the popped key, run on return,
+        # can replace the table, whose entries then go at once, as in C.
+        del keys
+        self._incr_version()
+        return e.value
 
     # Type checking will inherit signature for pop() if we don't confuse it here.
     if not TYPE_CHECKING:
@@ -1339,12 +1430,11 @@ class MultiDict(_CSMixin, MutableMultiMapping[_V]):
         hash_ = hash(identity) & MAXSIZE
         # See __delitem__()
         removed = []
-        for slot, idx, e in self._keys.iter_hash(hash_):
-            if e.identity == identity:  # pragma: no branch
+        for keys, slot, idx, e in self._walk(hash_):
+            if e.identity == identity and self._del_at(keys, slot, idx, e):
                 removed.append(e)
-                self._del_at(slot, idx)
                 self._incr_version()
-                if not self._keys.maybe_dups:
+                if not keys.maybe_dups:
                     break  # the key's only entry
 
         if not removed:
@@ -1383,7 +1473,7 @@ class MultiDict(_CSMixin, MutableMultiMapping[_V]):
         return self._key(entry.key), entry.value
 
     @_locked_pair_always
-    def update(self, arg: MDArg[_V] = None, /, **kwargs: _V) -> None:
+    def update(self, arg: MDArg[_V] | _SENTINEL = sentinel, /, **kwargs: _V) -> None:
         """Update the dictionary, overwriting existing keys."""
         it = self._parse_args(arg, kwargs)
         reserve = self._reserve_batch(cast(int, next(it)))
@@ -1453,7 +1543,7 @@ class MultiDict(_CSMixin, MutableMultiMapping[_V]):
         self._incr_version()
 
     @_locked_pair_always
-    def merge(self, arg: MDArg[_V] = None, /, **kwargs: _V) -> None:
+    def merge(self, arg: MDArg[_V] | _SENTINEL = sentinel, /, **kwargs: _V) -> None:
         """Merge into the dictionary, adding non-existing keys."""
         it = self._parse_args(arg, kwargs)
         reserve = self._reserve_batch(cast(int, next(it)))
@@ -1503,18 +1593,23 @@ class MultiDict(_CSMixin, MutableMultiMapping[_V]):
         return extra
 
     def _resize(self, log2_newsize: int) -> None:
-        oldkeys = self._keys
-        newentries = self._used
-
-        if len(oldkeys.entries) == newentries:
-            entries = oldkeys.entries
-        else:
-            entries = [e for e in oldkeys.entries if e is not None]
-        newkeys: _HtKeys[_V] = _HtKeys.new(log2_newsize, entries)
-        newkeys.maybe_dups = oldkeys.maybe_dups
-        newkeys.usable -= newentries
-        newkeys.build_indices()
-        self._keys = newkeys
+        # Always a new list: a walk still on the old table must not see
+        # later writes to the new one.  A finalizer run while the new table
+        # is built can change the old one, so build again until none did.
+        while True:
+            oldkeys = self._keys
+            version = self._version
+            entries: list[_Entry[_V] | None] = [
+                e for e in oldkeys.entries if e is not None
+            ]
+            log2_size = max(log2_newsize, estimate_log2_keysize(len(entries) + 1))
+            newkeys: _HtKeys[_V] = _HtKeys.new(log2_size, entries)
+            newkeys.maybe_dups = oldkeys.maybe_dups
+            newkeys.usable -= len(entries)
+            newkeys.build_indices()
+            if self._keys is oldkeys and self._version == version:
+                self._keys = newkeys
+                return
 
     def _add_with_hash(self, entry: _Entry[_V], absent: bool = False) -> None:
         if self._keys.usable <= 0:
@@ -1527,10 +1622,43 @@ class MultiDict(_CSMixin, MutableMultiMapping[_V]):
         self._used += 1
         keys.usable -= 1
 
-    def _del_at(self, slot: int, idx: int) -> None:
-        self._keys.entries[idx] = None
-        self._keys.indices[slot] = -2
+    def _walk(self, hash_: int) -> Iterator[tuple[_HtKeys[_V], int, int, _Entry[_V]]]:
+        # iter_hash() for a walk that writes, which restarts on the new table
+        # when a finalizer run mid-walk resized the one it walked.
+        while True:
+            keys = self._keys
+            mask = keys.mask
+            indices = keys.indices
+            entries = keys.entries
+            i = hash_ & mask
+            perturb = hash_
+            while True:
+                ix = indices[i]
+                if ix == -1:
+                    return
+                if ix != -2:
+                    e = entries[ix]
+                    if e.hash == hash_:
+                        yield keys, i, ix, e
+                        if keys is not self._keys:
+                            break
+                perturb >>= 5
+                i = (i * 5 + perturb + 1) & mask
+
+    def _del_at(self, keys: _HtKeys[_V], slot: int, idx: int, e: _Entry[_V]) -> bool:
+        # Only if a finalizer run since _walk() found `e` left it in place.
+        # No eval breaker between this check and the write, so none can run
+        # in between; the same holds for the check in __setitem__().
+        if (
+            keys is not self._keys
+            or keys.indices[slot] != idx
+            or keys.entries[idx] is not e
+        ):
+            return False
+        keys.entries[idx] = None
+        keys.indices[slot] = -2
         self._used -= 1
+        return True
 
 
 class CIMultiDict(_CIMixin, MultiDict[_V]):

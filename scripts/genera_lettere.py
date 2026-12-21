@@ -26,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from mail_utils import parse_frontmatter, participants_from_resoconto, read_release, team_from_release  # noqa: E402
-from parse_presenze import find_presenze_csv, parse_presenze_csv  # noqa: E402
+from parse_presenze import avviso_brevi, find_presenze_csv, parse_presenze_csv  # noqa: E402
 from update_anagrafica import anagrafica_info  # noqa: E402
 
 VAULT = Path(__file__).parent.parent
@@ -43,6 +43,10 @@ PARTICELLE_COGNOME = set("de di del della dello dei degli da dal dalla dalle lo 
 AVVISO_DENOMINAZIONE = "verifica la denominazione nell'intestazione"
 AVVISO_RB = "RB senza direzione/ufficio in Anagrafica: compila a mano (e la scheda della persona)"
 AVVISO_EFFETTIVA = "non compariranno in Da firmare finché il collaudo non è registrato come svolto"
+AVVISO_TEAM = ("presenti presi dal team della scheda, non dal report presenze Teams: indica chi ha davvero partecipato "
+               "(salva il report presenze del collaudo e rigenera le lettere)")
+AVVISO_INCOMPLETA = "il resoconto di collaudo ha ancora la lista partecipanti incompleta: presenti non presi dal resoconto"
+NOTA_INCOMPLETA = "[lista incompleta"
 _SEGNAPOSTO = ("[Nome]", "[Cognome]", "[Descrizione", "[Direzione", "[Ufficio", "[Area")
 
 
@@ -117,7 +121,8 @@ def _data_nel_nome(p: Path) -> str:
 
 def dati_lettere(codice: str, oggi: date | None = None) -> dict:
     """Precompilazione (come LV.lettere.datiLettereConCsv): tabella PO dalla scheda; rappresentanti dall'ultimo resoconto
-    di collaudo (root o inviati/), altrimenti dal CSV presenze della data del collaudo, altrimenti dal team della scheda;
+    di collaudo (root o inviati/) se non ha più la lista incompleta, altrimenti dal CSV presenze della data del collaudo
+    (data effettiva, o quella del resoconto), altrimenti dal team della scheda con AVVISO_TEAM (2.7.3);
     esito dal Verbale, poi dal resoconto, poi POSITIVO; Direzione/Ufficio del RB dall'Anagrafica."""
     oggi = oggi or date.today()
     fm, testo_scheda = read_release(codice)
@@ -131,16 +136,22 @@ def dati_lettere(codice: str, oggi: date | None = None) -> dict:
     sogei: list[str] = []
     fonte = ""
     if ultimo is not None:
-        a, s = participants_from_resoconto(ultimo)
-        if a or s:
-            adm, sogei, fonte = a, s, "resoconto"
+        if NOTA_INCOMPLETA in ultimo.read_text(encoding="utf-8", errors="replace"):
+            avvisi.append(AVVISO_INCOMPLETA)
+        else:
+            a, s = participants_from_resoconto(ultimo)
+            if a or s:
+                adm, sogei, fonte = a, s, "resoconto"
     if not fonte:
-        effettiva = (fm.get("data_collaudo_effettiva", "") or "").strip()
-        csv = find_presenze_csv(release_dir, effettiva) if effettiva else None
+        d = _data_nel_nome(ultimo) if ultimo is not None else ""
+        data_csv = (fm.get("data_collaudo_effettiva", "") or "").strip() or (f"{d[:4]}-{d[4:6]}-{d[6:]}" if d else "")
+        csv = find_presenze_csv(release_dir, data_csv) if data_csv else None
         if csv is not None:
             pr = parse_presenze_csv(csv)
             if pr.get("adm") or pr.get("sogei"):
                 adm, sogei, fonte = [p["nome"] for p in pr["adm"]], [p["nome"] for p in pr["sogei"]], "csv"
+                if avviso_brevi(pr):
+                    avvisi.append(avviso_brevi(pr))
     if not fonte:
         adm = [n for r in ("PM", "RA", "RP", "RB") for n in team.get(r, [])]
         sogei = list(team.get("SOGEI", []))
@@ -148,6 +159,8 @@ def dati_lettere(codice: str, oggi: date | None = None) -> dict:
         if ref and ref not in sogei:
             sogei.insert(0, ref)
         fonte = "team" if (adm or sogei) else ""
+        if fonte:
+            avvisi.append(AVVISO_TEAM)
     pulisci = lambda n: " ".join(cognome_nome(n)).strip()   # noqa: E731
     adm = [pulisci(n) for n in adm if pulisci(n) and not n.strip().startswith("[")]
     sogei = [pulisci(n) for n in sogei if pulisci(n) and not n.strip().startswith("[")]

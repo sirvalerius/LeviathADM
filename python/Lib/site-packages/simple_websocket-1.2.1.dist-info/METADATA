@@ -1,0 +1,58 @@
+Metadata-Version: 2.4
+Name: simple-websocket
+Version: 1.2.1
+Summary: Simple WebSocket server and client for Python
+Author-email: Miguel Grinberg <miguel.grinberg@gmail.com>
+License-Expression: MIT
+Project-URL: Homepage, https://code.miguelgrinberg.com/miguelgrinberg/simple-websocket
+Project-URL: Documentation, https://simple-websocket-py.readthedocs.io/
+Project-URL: Source Code, https://code.miguelgrinberg.com/miguelgrinberg/simple-websocket
+Project-URL: Issue Tracker, https://code.miguelgrinberg.com/miguelgrinberg/simple-websocket/issues
+Project-URL: Changelog, https://code.miguelgrinberg.com/miguelgrinberg/simple-websocket/src/branch/main/CHANGES.md
+Project-URL: Funding, https://code.miguelgrinberg.com/miguelgrinberg/simple-websocket#sponsor-this-project
+Classifier: Environment :: Web Environment
+Classifier: Intended Audience :: Developers
+Classifier: Programming Language :: Python :: 3
+Classifier: Operating System :: OS Independent
+Requires-Python: >=3.6
+Description-Content-Type: text/markdown
+License-File: LICENSE
+Requires-Dist: wsproto
+Provides-Extra: dev
+Requires-Dist: tox; extra == "dev"
+Requires-Dist: flask; extra == "dev"
+Requires-Dist: gunicorn; extra == "dev"
+Requires-Dist: uvicorn; extra == "dev"
+Requires-Dist: aiohttp; extra == "dev"
+Provides-Extra: docs
+Requires-Dist: sphinx; extra == "docs"
+Dynamic: license-file
+
+simple-websocket
+================
+
+[![tests](https://code.miguelgrinberg.com/miguelgrinberg/simple-websocket/badges/workflows/tests.yml/badge.svg)](https://code.miguelgrinberg.com/miguelgrinberg/simple-websocket/actions)
+
+Simple WebSocket server and client for Python.
+
+## Resources
+
+- [git](https://code.miguelgrinberg.com/miguelgrinberg/simple-websocket)
+- [Change Log](https://code.miguelgrinberg.com/miguelgrinberg/simple-websocket/src/branch/main/CHANGES.md)
+- [Documentation](https://simple-websocket.readthedocs.io/)
+- [PyPI](https://pypi.python.org/pypi/simple-websocket)
+- [Contributor's guide](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+
+Sponsor this project
+--------------------
+
+This project relies on contributions from its users. If you benefit from it please consider making a single or ongoing monetary contribution in one of the following platforms:
+
+- [Github Sponsors](https://github.com/sponsors/miguelgrinberg)
+- [Patreon](https://patreon.com/miguelgrinberg)
+- [Buy me a Coffee](https://buymeacoffee.com/miguelgrinberg)
+- [thanks.dev](https://thanks.dev/u/gh/miguelgrinberg)
+- [PayPal](https://paypal.me/miguelgrinberg)
+
+Thank you!

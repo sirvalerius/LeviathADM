@@ -39,8 +39,8 @@ ALLEGATI_ANALISI_RE = re.compile(r"^\|\s*Analisi[^|]*\|\s*`([^`]+)`")
 
 def _convert_docx(src: Path, dst_pdf: Path) -> bool:
     try:
-        from docx2pdf import convert
-        convert(str(src), str(dst_pdf))
+        from docx_pdf import docx_in_pdf
+        docx_in_pdf(src, dst_pdf)
         return dst_pdf.exists()
     except Exception as e:
         print(f"    WARN conversione PDF fallita ({src.name}): {e}")
@@ -101,7 +101,8 @@ def prepara_cartella(codice: str, label: str) -> bool:
         analisi = _trova_documento_analisi(release_dir, codice)
         if analisi:
             shutil.copy2(analisi, dest / analisi.name)
-            for allegato in sorted(release_dir.glob(f"{analisi.stem}_All*.pdf")):
+            base = re.sub(r"_Livello\d+$", "", analisi.stem)    # busta .p7m estratta: gli allegati sono <prot>_AllN
+            for allegato in sorted(release_dir.glob(f"{base}_All*.pdf")):
                 shutil.copy2(allegato, dest / allegato.name)
         else:
             print(f"    WARN: documento di analisi protocollato non trovato per {codice}")

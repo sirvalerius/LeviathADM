@@ -14,7 +14,7 @@ from leviathadm.ui.widgets import (ListaRighe, TabellaPartecipanti, TextareaAnte
 from leviathadm.vault import resoconti as R
 from leviathadm.vault import writers
 from mail_utils import team_from_release
-from parse_presenze import parse_presenze_csv
+from parse_presenze import avviso_brevi, parse_presenze_csv
 import proposta_copilot as PC
 
 FLAG = ["VINCOLI NORMATIVI", "VARIAZIONE DATE PREVISTE", "VARIAZIONE EFFORT", "PRIVACY"]
@@ -157,10 +157,13 @@ def editor_resoconto(idx, nid: str, *, dopo_salva: Callable[[], None], annulla: 
                                       type='warning')
                             return
                         team = team_from_release(r.path.read_text(encoding='utf-8')) if r else {}
-                        adm, sogei = R.partecipanti_da_presenze(parse_presenze_csv(csv), team, fm_tot)
+                        pr = parse_presenze_csv(csv)
+                        adm, sogei = R.partecipanti_da_presenze(pr, team, fm_tot)
                         tab.sostituisci(adm)
                         lista_sogei.sostituisci(sogei)
                         ui.notify(f'Importati {len(adm)} ADM e {len(sogei)} SOGEI da {csv.name}', type='positive')
+                        if avviso_brevi(pr):
+                            ui.notify(avviso_brevi(pr), type='warning', multi_line=True)
                     ui.button('Importa CSV presenze', icon='upload_file', on_click=importa_csv).props('flat dense')
                     nota = ui.input('Nota', value=doc.nota_partecipanti).classes('w-full')
                     getter[s.heading] = (lambda tab=tab, lista_sogei=lista_sogei, nota=nota:
